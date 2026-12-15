@@ -59,7 +59,9 @@ body {
   }
   .phone-shell {
     max-width: 100%;
-    min-height: 100vh;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
     max-height: none;
     border-radius: 0;
     box-shadow: none;
@@ -75,33 +77,33 @@ body {
   color: #ffffff;
   border-bottom-left-radius: 16px;
   border-bottom-right-radius: 16px;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(76px, 1fr) auto minmax(76px, 1fr);
   align-items: center;
-  justify-content: center;
-  padding: 0 14px;
+  gap: 6px;
+  padding: 0 10px;
   z-index: 10;
 }
 
 .header-back-btn {
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
+  justify-self: start;
   display: inline-flex;
   align-items: center;
   gap: 2px;
   border: none;
   background: transparent;
   color: #ffffff;
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 400;
-  padding: 6px 8px 6px 2px;
+  padding: 6px 6px 6px 0;
+  white-space: nowrap;
   cursor: pointer;
 }
 
 .chevron-icon {
   width: 22px;
   height: 22px;
+  flex-shrink: 0;
 }
 
 .header-title {
@@ -110,13 +112,15 @@ body {
   font-weight: 700;
   letter-spacing: 0.3px;
   text-transform: uppercase;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 }
 
 .header-action-btn {
-  position: absolute;
-  right: 12px;
-  top: 50%;
-  transform: translateY(-50%);
+  justify-self: end;
   border: none;
   background: transparent;
   color: #ffffff;
@@ -142,7 +146,8 @@ body {
 .edge-drawer-tab {
   position: absolute;
   right: 0;
-  top: 345px;
+  top: 50%;
+  transform: translateY(-50%);
   width: 24px;
   height: 70px;
   border: none;
@@ -369,6 +374,14 @@ body {
   gap: 16px;
 }
 
+.rates-grid > *,
+.percent-grid > *,
+.date-range-grid > *,
+.preset-grid > *,
+.stats-grid > * {
+  min-width: 0;
+}
+
 .rate-column-card {
   padding: 14px 12px 16px;
   border-radius: 10px;
@@ -390,6 +403,7 @@ body {
 /* Outlined Notched Input matching screenshots */
 .notched-field {
   position: relative;
+  min-width: 0;
   border: 1px solid var(--border-input);
   border-radius: 6px;
   background: #ffffff;
@@ -1010,4 +1024,42 @@ body {
   text-align: center;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
   z-index: 50;
+}
+
+@media (max-width: 460px) {
+  .app-header {
+    grid-template-columns: auto 1fr auto;
+    padding: 0 10px;
+  }
+  .header-back-btn {
+    font-size: 14.5px;
+  }
+  .header-title {
+    font-size: 15px;
+  }
+}
+
+@media (max-width: 375px) {
+  .app-header {
+    padding: 0 8px;
+  }
+  .header-back-btn {
+    font-size: 14px;
+  }
+  .header-title {
+    font-size: 13.5px;
+  }
+  .rates-grid,
+  .percent-grid {
+    gap: 10px;
+  }
+  .radio-row-3 {
+    gap: 10px 14px;
+  }
+  .custom-radio {
+    font-size: 14px;
+  }
+  .date-range-grid {
+    grid-template-columns: 1fr;
+  }
 }
