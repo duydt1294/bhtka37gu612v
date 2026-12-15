@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Quản Lý Khách Hàng - Mô Phỏng App</title>
+  <link rel="stylesheet" href="css/styles.css" />
+</head>
+<body>
+  <div class="desktop-stage">
+    <div class="phone-shell" id="phoneShell">
+      <!-- Header -->
+      <header class="app-header">
+        <button type="button" class="header-back-btn" id="headerBackBtn" aria-label="Quay lại">
+          <svg class="chevron-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+          <span id="headerBackLabel">Trở lại</span>
+        </button>
+        <h1 class="header-title" id="headerTitle">TẠO KHÁCH HÀNG</h1>
+        <button type="button" class="header-action-btn" id="headerActionBtn" title="Danh sách khách hàng">
+          <span id="headerBadgeCount" class="header-badge" hidden>0</span>
+        </button>
+      </header>
+
+      <!-- Floating right-edge tab matching screenshots -->
+      <button type="button" class="edge-drawer-tab" id="edgeDrawerTab" title="Mở bảng lưu trữ & công cụ" aria-label="Mở bảng công cụ">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="15 18 9 12 15 6"></polyline>
+        </svg>
+      </button>
+
+      <!-- Main scrollable content -->
+      <main class="app-content" id="appContent">
+        <!-- VIEW 1: TẠO / CẬP NHẬT KHÁCH HÀNG -->
+        <section id="formView" class="view-section">
+          <h2 class="section-heading">THÔNG TIN KHÁCH HÀNG</h2>
+
+          <div class="card info-card">
+            <div class="info-row">
+              <label for="fullNameInput" class="info-label">Họ tên</label>
+              <input id="fullNameInput" type="text" class="info-input" placeholder="Nguyễn A" autocomplete="off" />
+            </div>
+            <div class="info-divider"></div>
+            <div class="info-row">
+              <label for="phoneInput" class="info-label">Số ĐT</label>
+              <input id="phoneInput" type="tel" class="info-input" placeholder="Số điện thoại" autocomplete="off" />
+            </div>
+          </div>
+
+          <!-- Role toggle -->
+          <div class="role-row" role="radiogroup" aria-label="Phân loại đối tượng">
+            <button type="button" class="role-btn is-selected" data-role="khach">
+              <span class="role-check" aria-hidden="true">✓</span>
+              <span class="role-text">Khách</span>
+            </button>
+            <button type="button" class="role-btn" data-role="chu">
+              <span class="role-check" aria-hidden="true">✓</span>
+              <span class="role-text">Chủ</span>
+            </button>
+          </div>
+
+          <!-- General configuration -->
+          <div class="card settings-card">
+            <div class="setting-group">
+              <div class="setting-title">Loại cò</div>
+              <div class="radio-row" data-group="loaiCo">
+                <label class="custom-radio">
+                  <input type="radio" name="loaiCo" value="ti_le" checked />
+                  <span class="radio-circle"></span>
+                  <span class="radio-label">Tỉ lệ</span>
+                </label>
+                <label class="custom-radio">
+                  <input type="radio" name="loaiCo" value="thanh_tien" />
+                  <span class="radio-circle"></span>
+                  <span class="radio-label">Thành tiền</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="setting-group">
+              <div class="setting-title">Xiên 2-3-4 Miền Bắc</div>
+              <div class="radio-row" data-group="xienMienBac">
+                <label class="custom-radio">
+                  <input type="radio" name="xienMienBac" value="true" />
+                  <span class="radio-circle"></span>
+                  <span class="radio-label">Cho phép</span>
+                </label>
+                <label class="custom-radio">
+                  <input type="radio" name="xienMienBac" value="false" checked />
+                  <span class="radio-circle"></span>
+                  <span class="radio-label">Không</span>
+                </label>
+              </div>
+            </div>
+
+            <div class="setting-group">
+              <div class="setting-title">Tính Ủi</div>
+              <div class="radio-row" data-group="tinhUi">
+                <label class="custom-radio">
+                  <input type="radio" name="tinhUi" value="true" />
+                  <span class="radio-circle"></span>
+                  <span class="radio-label">Cho phép</span>
+                </label>
+                <label class="custom-radio">
+                  <input type="radio" name="tinhUi" value="false" checked />
+                  <span class="radio-circle"></span>
+                  <span class="radio-label">Không</span>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- Region Tabs -->
+          <div class="region-tabs" id="regionTabs" role="tablist" aria-label="Chọn miền">
+            <button type="button" class="region-tab is-active" data-region="mnam" role="tab" aria-selected="true">M.NAM</button>
+            <button type="button" class="region-tab" data-region="mbac" role="tab" aria-selected="false">M.BẮC</button>
+            <button type="button" class="region-tab" data-region="mtrung" role="tab" aria-selected="false">M.TRUNG</button>
+          </div>
+
+          <!-- Two-column Cò / Trúng table -->
+          <div class="rates-grid">
+            <div class="card rate-column-card">
+              <h3 class="rate-column-title">Cò</h3>
+              <div id="coFieldsContainer" class="rate-fields-stack"></div>
+            </div>
+            <div class="card rate-column-card">
+              <h3 class="rate-column-title">Trúng</h3>
+              <div id="trungFieldsContainer" class="rate-fields-stack"></div>
+            </div>
+          </div>
+
+          <!-- Hit calculation rules -->
+          <div class="card hit-rules-card" id="hitRulesCard">
+            <div class="setting-group">
+              <div class="setting-title">Tính trúng Đá thẳng</div>
+              <div class="radio-row radio-row-3" id="daThangGroup"></div>
+            </div>
+            <div class="setting-group" id="daXienContainer">
+              <div class="setting-title">Tính trúng Đá xiên</div>
+              <div class="radio-row radio-row-3" id="daXienGroup"></div>
+            </div>
+          </div>
+
+          <!-- Percentages -->
+          <div class="percent-grid">
+            <div class="card percent-card">
+              <div class="notched-field">
+                <label for="phanTramTongInput">Phần trăm tổng</label>
+                <input id="phanTramTongInput" type="text" inputmode="decimal" value="100" />
+              </div>
+            </div>
+            <div class="card percent-card">
+              <div class="notched-field">
+                <label for="phanTramHoiInput">Phần trăm hồi</label>
+                <input id="phanTramHoiInput" type="text" inputmode="decimal" value="0" />
+              </div>
+            </div>
+          </div>
+
+          <!-- Save CTA -->
+          <button type="button" class="primary-save-btn" id="saveCustomerBtn">LƯU THÔNG TIN</button>
+
+          <div class="form-footer-note" id="editingStatusNote" hidden></div>
+        </section>
+
+        <!-- VIEW 2: DANH SÁCH KHÁCH HÀNG (QUẢN LÝ & LƯU TRỮ 30 NGÀY) -->
+        <section id="listView" class="view-section" hidden>
+          <div class="list-toolbar">
+            <input type="search" id="searchInput" class="search-input" placeholder="Tìm theo tên hoặc số ĐT..." />
+            <div class="filter-pills">
+              <button type="button" class="filter-pill is-active" data-filter="all">Tất cả</button>
+              <button type="button" class="filter-pill" data-filter="khach">Khách</button>
+              <button type="button" class="filter-pill" data-filter="chu">Chủ</button>
+            </div>
+          </div>
+
+          <div class="retention-banner">
+            <span class="retention-dot"></span>
+            <span>Dữ liệu lưu tự động trên trình duyệt, <strong>tối đa 30 ngày</strong> kể từ lần cập nhật gần nhất.</span>
+          </div>
+
+          <div id="customerListContainer" class="customer-list"></div>
+
+          <button type="button" class="primary-save-btn" id="createNewFromListBtn">+ TẠO KHÁCH HÀNG MỚI</button>
+        </section>
+      </main>
+
+      <!-- Side Drawer (opened from the right-edge '<' tab) -->
+      <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+      <aside class="side-drawer" id="sideDrawer" aria-hidden="true">
+        <div class="drawer-header">
+          <div>
+            <div class="drawer-title">Lưu trữ &amp; Dữ liệu (30 ngày)</div>
+            <div class="drawer-subtitle">LocalStorage + TTL Tự Động Dọn</div>
+          </div>
+          <button type="button" class="drawer-close-btn" id="closeDrawerBtn" aria-label="Đóng">✕</button>
+        </div>
+
+        <div class="drawer-body">
+          <div class="drawer-nav-group">
+            <button type="button" class="drawer-nav-btn" id="navToCreateBtn">
+              <span>+ Tạo khách hàng mới</span>
+            </button>
+            <button type="button" class="drawer-nav-btn" id="navToListBtn">
+              <span>Danh sách đã lưu</span>
+              <span class="pill-count" id="drawerSavedCount">0</span>
+            </button>
+          </div>
+
+          <div class="drawer-card">
+            <div class="drawer-card-title">Trạng thái bộ nhớ</div>
+            <dl class="stats-grid">
+              <div>
+                <dt>Cơ chế</dt>
+                <dd>localStorage (JSON)</dd>
+              </div>
+              <div>
+                <dt>Thời hạn tối đa</dt>
+                <dd>30 ngày (TTL)</dd>
+              </div>
+              <div>
+                <dt>Số hồ sơ hợp lệ</dt>
+                <dd id="statActiveCount">0</dd>
+              </div>
+              <div>
+                <dt>Dung lượng</dt>
+                <dd id="statBytes">0 B</dd>
+              </div>
+              <div class="stats-full">
+                <dt>Kiểm tra dọn gần nhất</dt>
+                <dd id="statLastCleanup">--</dd>
+              </div>
+            </dl>
+          </div>
+
+          <div class="drawer-card">
+            <div class="drawer-card-title">Kiểm thử cơ chế tự xóa sau 1 tháng</div>
+            <p class="drawer-help">
+              Mỗi bản ghi có <code>updatedAt</code> và <code>expiresAt = updatedAt + 30 ngày</code>. Khi mở app hoặc đọc/ghi dữ liệu, bản ghi quá hạn sẽ tự động bị xóa.
+            </p>
+            <div class="drawer-actions-stack">
+              <button type="button" class="drawer-action-btn" id="simulateExpiredBtn">Giả lập 1 khách quá hạn 31 ngày</button>
+              <button type="button" class="drawer-action-btn is-accent" id="runCleanupBtn">Chạy kiểm tra &amp; dọn quá hạn</button>
+              <button type="button" class="drawer-action-btn" id="exportJsonBtn">Xuất dữ liệu JSON</button>
+              <button type="button" class="drawer-action-btn is-danger" id="clearAllDataBtn">Xóa toàn bộ dữ liệu</button>
+            </div>
+          </div>
+
+          <div class="drawer-card">
+            <div class="drawer-card-title">JSON thực tế đang lưu</div>
+            <pre class="json-preview" id="jsonPreview">[]</pre>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Toast -->
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/storage.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
