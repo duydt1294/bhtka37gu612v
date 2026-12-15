@@ -13,14 +13,12 @@ test('default customer matches 3 regional schemas accurately', () => {
   assert.equal(customer.xienMienBac, false);
   assert.equal(customer.tinhUi, false);
 
-  // M.NAM & M.TRUNG có 9 loại cược và có cả tính trúng Đá xiên
   assert.equal(Config.REGION_SCHEMAS.mnam.rates.length, 9);
   assert.equal(customer.regions.mnam.co['2c_dat'], '0.75');
   assert.equal(customer.regions.mnam.trung['2c_dat'], '700');
   assert.equal(customer.regions.mnam.tinhTrungDaThang, 'ky_ruoi');
   assert.equal(customer.regions.mnam.tinhTrungDaXien, 'nhieu_cap');
 
-  // M.BẮC có 8 loại cược (2C 8lô, 2C Đá) và không có tính trúng Đá xiên
   assert.equal(Config.REGION_SCHEMAS.mbac.rates.length, 8);
   assert.equal(customer.regions.mbac.co['2c_8lo'], '0.75');
   assert.equal(customer.regions.mbac.trung['2c_da'], '650');
@@ -28,71 +26,92 @@ test('default customer matches 3 regional schemas accurately', () => {
   assert.equal('tinhTrungDaXien' in customer.regions.mbac, false);
 });
 
-test('saves, lists, updates, and deletes customer records', () => {
-  let fakeNow = 1_700_000_000_000;
-  const store = Storage.createCustomerStore({
-    adapter: Storage.createMemoryAdapter(),
-    now: () => fakeNow
-  });
-
-  const draft = Config.createDefaultCustomer();
-  draft.fullName = 'Nguyễn Văn A';
-  draft.phone = '0901234567';
-  draft.regions.mnam.trung['4c'] = '6000';
-
-  const saved = store.save(draft);
-  assert.ok(saved.id);
-  assert.equal(saved.createdAt, fakeNow);
-  assert.equal(saved.expiresAt, fakeNow + Config.RETENTION_MS);
-
-  const list = store.list();
-  assert.equal(list.length, 1);
-  assert.equal(list[0].regions.mnam.trung['4c'], '6000');
-
-  // Cập nhật sau 5 ngày -> gia hạn TTL thêm 30 ngày mới
-  fakeNow += 5 * 24 * 60 * 60 * 1000;
-  saved.role = 'chu';
-  const updated = store.save(saved);
-  assert.equal(updated.role, 'chu');
-  assert.equal(updated.updatedAt, fakeNow);
-  assert.equal(updated.expiresAt, fakeNow + Config.RETENTION_MS);
-
-  const removed = store.remove(saved.id);
-  assert.equal(removed, true);
-  assert.equal(store.list().length, 0);
-});
-
-test('automatically purges records older than 30 days (1 month)', () => {
+test('does NOT auto-delete old records on list or save', () => {
   const DAY_MS = 24 * 60 * 60 * 1000;
-  let fakeNow = 1_700_000_000_000;
+  let fakeNow = new Date(2026, 10, 1, 10, 0, 0).getTime(); // 01/11/2026
   const store = Storage.createCustomerStore({
     adapter: Storage.createMemoryAdapter(),
     now: () => fakeNow
   });
 
   const c1 = Config.createDefaultCustomer();
-  c1.fullName = 'Khách Ngày 0';
+  c1.fullName = 'Khách Cũ 45 Ngày';
   store.save(c1);
 
-  // Tiến tới ngày thứ 20, thêm Khách Ngày 20
-  fakeNow += 20 * DAY_MS;
-  const c2 = Config.createDefaultCustomer();
-  c2.fullName = 'Khách Ngày 20';
-  store.save(c2);
+  fakeNow += 45 * DAY_MS; // 45 ngày sau
+  const records = store.list();
+  assert.equal(records.length, 1);
+  assert.equal(records[0].fullName, 'Khách Cũ 45 Ngày');
+});
 
-  // Tại ngày thứ 30 (chưa vượt quá 30 ngày): cả 2 vẫn còn
-  fakeNow += 10 * DAY_MS;
-  assert.equal(store.list().length, 2);
+test('deletes records by custom from-date to-date range', () => {
+  // Mốc hiện tại: Thứ Ba 15/12/2026
+  const now = new Date(2026, 11, 15, 16, 0, 0).getTime();
+  const store = Storage.createCustomerStore({
+    adapter: Storage.createMemoryAdapter(),
+    now: () => now
+  });
 
-  // Vượt sang ngày 30 + 1 giây: Khách Ngày 0 tự động bị xóa, Khách Ngày 20 vẫn giữ
-  fakeNow += 1000;
-  const remaining = store.list();
-  assert.equal(remaining.length, 1);
-  assert.equal(remaining[0].fullName, 'Khách Ngày 20');
+  const saveAt = (name, year, monthIndex, day) => {
+    const c = Config.createDefaultCustomer();
+    c.fullName = name;
+    c.customTimestamp = new Date(year, monthIndex, day, 12, 0, 0).getTime();
+    return store.save(c);
+  };
 
-  // Sau 31 ngày nữa: Khách Ngày 20 cũng hết hạn và bị xóa sạch
-  fakeNow += 31 * DAY_MS;
-  const cleanupResult = store.purgeExpired();
-  assert.equal(cleanupResult.removedCount, 1);
+  saveAt('Ngày 01/12', 2026, 11, 1);
+  saveAt('Ngày 10/12', 2026, 11, 10);
+  saveAt('Ngày 15/12', 2026, 11, 15);
+
+  const count = store.countByRange(
+    Storage.parseLocalDateBoundary('2026-12-09', false),
+    Storage.parseLocalDateBoundary('2026-12-12', true)
+  );
+  assert.equal(count, 1);
+
+  const res = store.removeByDateStrings('2026-12-09', '2026-12-12');
+  assert.equal(res.removedCount, 1);
+  assert.equal(res.remainingCount, 2);
+
+  const names = store.list().map((r) => r.fullName);
+  assert.deepEqual(names, ['Ngày 15/12', 'Ngày 01/12']);
+});
+
+test('deletes records by week and month presets accurately', () => {
+  // Thứ Tư 16/12/2026 (Thứ 2 đầu tuần là 14/12/2026)
+  const now = new Date(2026, 11, 16, 15, 0, 0).getTime();
+  const DAY_MS = 24 * 60 * 60 * 1000;
+
+  const store = Storage.createCustomerStore({
+    adapter: Storage.createMemoryAdapter(),
+    now: () => now
+  });
+
+  const addDaysAgo = (name, daysAgo) => {
+    const c = Config.createDefaultCustomer();
+    c.fullName = name;
+    c.customTimestamp = now - daysAgo * DAY_MS;
+    store.save(c);
+  };
+
+  addDaysAgo('Hôm nay (16/12)', 0);
+  addDaysAgo('Thứ 2 tuần này (14/12)', 2);
+  addDaysAgo('Trong tháng này nhưng tuần trước (05/12)', 11);
+  addDaysAgo('Tháng trước (>30 ngày)', 40);
+
+  // 1. Xóa cũ hơn 1 tháng -> xóa bản ghi 40 ngày trước, còn 3
+  let res = store.removeByPreset('older_than_month');
+  assert.equal(res.removedCount, 1);
+  assert.equal(res.remainingCount, 3);
+
+  // 2. Xóa tuần này (từ 14/12 đến 16/12) -> xóa 2 bản ghi (16/12 và 14/12), còn bản ghi 05/12
+  res = store.removeByPreset('this_week');
+  assert.equal(res.removedCount, 2);
+  assert.equal(res.remainingCount, 1);
+  assert.equal(store.list()[0].fullName, 'Trong tháng này nhưng tuần trước (05/12)');
+
+  // 3. Xóa cũ hơn 1 tuần -> xóa bản ghi 05/12 (11 ngày trước), còn 0
+  res = store.removeByPreset('older_than_week');
+  assert.equal(res.removedCount, 1);
   assert.equal(store.list().length, 0);
 });

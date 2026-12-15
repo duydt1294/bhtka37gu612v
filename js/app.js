@@ -2,14 +2,16 @@
   'use strict';
 
   var Config = window.AppConfig;
-  var store = window.AppStorage.createCustomerStore();
+  var Storage = window.AppStorage;
+  var store = Storage.createCustomerStore();
 
   var state = {
     view: 'form', // 'form' | 'list'
     activeRegion: 'mnam',
     draft: Config.createDefaultCustomer(),
     filterRole: 'all',
-    searchQuery: ''
+    searchQuery: '',
+    pendingConfirmAction: null
   };
 
   var els = {
@@ -38,6 +40,11 @@
 
     searchInput: document.getElementById('searchInput'),
     filterPills: document.querySelectorAll('.filter-pill'),
+    deleteFromDate: document.getElementById('deleteFromDate'),
+    deleteToDate: document.getElementById('deleteToDate'),
+    rangeMatchCount: document.getElementById('rangeMatchCount'),
+    deleteByRangeBtn: document.getElementById('deleteByRangeBtn'),
+    presetButtons: document.querySelectorAll('.preset-btn'),
     customerListContainer: document.getElementById('customerListContainer'),
     createNewFromListBtn: document.getElementById('createNewFromListBtn'),
 
@@ -51,11 +58,18 @@
     statActiveCount: document.getElementById('statActiveCount'),
     statBytes: document.getElementById('statBytes'),
     statLastCleanup: document.getElementById('statLastCleanup'),
-    simulateExpiredBtn: document.getElementById('simulateExpiredBtn'),
-    runCleanupBtn: document.getElementById('runCleanupBtn'),
+    seedSamplesBtn: document.getElementById('seedSamplesBtn'),
+    drawerDeleteWeekBtn: document.getElementById('drawerDeleteWeekBtn'),
+    drawerDeleteMonthBtn: document.getElementById('drawerDeleteMonthBtn'),
     exportJsonBtn: document.getElementById('exportJsonBtn'),
     clearAllDataBtn: document.getElementById('clearAllDataBtn'),
     jsonPreview: document.getElementById('jsonPreview'),
+
+    confirmModal: document.getElementById('confirmModal'),
+    confirmTitle: document.getElementById('confirmTitle'),
+    confirmDesc: document.getElementById('confirmDesc'),
+    confirmCancelBtn: document.getElementById('confirmCancelBtn'),
+    confirmOkBtn: document.getElementById('confirmOkBtn'),
     toast: document.getElementById('toast')
   };
 
@@ -73,11 +87,20 @@
   }
 
   function formatDateTime(ts) {
-    if (!ts) return '--';
+    if (!ts) return 'Chưa thực hiện';
     var d = new Date(ts);
     return d.toLocaleString('vi-VN', {
       hour: '2-digit',
       minute: '2-digit',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    });
+  }
+
+  function formatDateOnly(ts) {
+    if (!ts) return '--';
+    return new Date(ts).toLocaleDateString('vi-VN', {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric'
@@ -89,15 +112,8 @@
     return (bytes / 1024).toFixed(2) + ' KB';
   }
 
-  function remainingDaysLabel(expiresAt) {
-    var diffMs = expiresAt - Date.now();
-    var days = Math.max(0, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
-    return 'Còn ' + days + ' ngày';
-  }
-
   function updateHeaderBadge() {
-    var records = store.list();
-    var count = records.length;
+    var count = store.list().length;
     els.headerBadgeCount.textContent = String(count);
     els.headerBadgeCount.hidden = count === 0;
     els.drawerSavedCount.textContent = String(count);
@@ -242,8 +258,7 @@
       els.headerTitle.textContent = 'CẬP NHẬT KHÁCH HÀNG';
       els.saveCustomerBtn.textContent = 'CẬP NHẬT THÔNG TIN';
       els.editingStatusNote.hidden = false;
-      els.editingStatusNote.textContent =
-        'Đang sửa hồ sơ (' + remainingDaysLabel(state.draft.expiresAt || Date.now() + Config.RETENTION_MS) + ' trước khi tự xóa).';
+      els.editingStatusNote.textContent = 'Cập nhật lần cuối: ' + formatDateTime(state.draft.updatedAt);
     } else {
       els.headerTitle.textContent = 'TẠO KHÁCH HÀNG';
       els.saveCustomerBtn.textContent = 'LƯU THÔNG TIN';
@@ -251,6 +266,19 @@
     }
 
     renderRegionSection();
+  }
+
+  function updateRangePreviewCount() {
+    var fromTs = els.deleteFromDate.value ? Storage.parseLocalDateBoundary(els.deleteFromDate.value, false) : null;
+    var toTs = els.deleteToDate.value ? Storage.parseLocalDateBoundary(els.deleteToDate.value, true) : null;
+
+    if (fromTs !== null && toTs !== null && fromTs > toTs) {
+      els.rangeMatchCount.textContent = 'Ngày không hợp lệ';
+      return;
+    }
+
+    var count = store.countByRange(fromTs, toTs);
+    els.rangeMatchCount.textContent = count + ' hồ sơ';
   }
 
   function renderCustomerList() {
@@ -269,13 +297,14 @@
       return true;
     });
 
+    updateRangePreviewCount();
     els.customerListContainer.innerHTML = '';
 
     if (filtered.length === 0) {
       var empty = document.createElement('div');
       empty.className = 'empty-state';
       empty.textContent = records.length === 0
-        ? 'Chưa có khách hàng nào được lưu trong 30 ngày qua.'
+        ? 'Chưa có khách hàng nào được lưu.'
         : 'Không tìm thấy khách hàng phù hợp.';
       els.customerListContainer.appendChild(empty);
       return;
@@ -300,12 +329,12 @@
       identity.appendChild(nameEl);
       identity.appendChild(phoneEl);
 
-      var ttlTag = document.createElement('span');
-      ttlTag.className = 'tag tag-ttl';
-      ttlTag.textContent = remainingDaysLabel(rec.expiresAt);
+      var dateBadge = document.createElement('span');
+      dateBadge.className = 'tag tag-date';
+      dateBadge.textContent = formatDateOnly(rec.updatedAt || rec.createdAt);
 
       top.appendChild(identity);
-      top.appendChild(ttlTag);
+      top.appendChild(dateBadge);
 
       var badges = document.createElement('div');
       badges.className = 'badges-row';
@@ -318,13 +347,13 @@
       coTag.className = 'tag tag-meta';
       coTag.textContent = rec.loaiCo === 'thanh_tien' ? 'Cò: Thành tiền' : 'Cò: Tỉ lệ';
 
-      var dateTag = document.createElement('span');
-      dateTag.className = 'tag tag-meta';
-      dateTag.textContent = 'Lưu: ' + formatDateTime(rec.updatedAt);
+      var timeTag = document.createElement('span');
+      timeTag.className = 'tag tag-meta';
+      timeTag.textContent = 'Lưu lúc: ' + formatDateTime(rec.updatedAt || rec.createdAt);
 
       badges.appendChild(roleTag);
       badges.appendChild(coTag);
-      badges.appendChild(dateTag);
+      badges.appendChild(timeTag);
 
       var actions = document.createElement('div');
       actions.className = 'customer-item-actions';
@@ -381,9 +410,9 @@
   function refreshDrawerStats() {
     var stats = store.getStats();
     var records = store.list();
-    els.statActiveCount.textContent = String(stats.activeCount);
+    els.statActiveCount.textContent = String(stats.totalCount);
     els.statBytes.textContent = formatBytes(stats.approxBytes);
-    els.statLastCleanup.textContent = formatDateTime(stats.lastCleanupAt);
+    els.statLastCleanup.textContent = formatDateTime(stats.lastManualCleanupAt);
     els.jsonPreview.textContent = JSON.stringify(records, null, 2);
     updateHeaderBadge();
   }
@@ -399,6 +428,53 @@
     els.sideDrawer.classList.remove('is-open');
     els.sideDrawer.setAttribute('aria-hidden', 'true');
     els.drawerBackdrop.hidden = true;
+  }
+
+  function openConfirm(title, desc, onConfirm) {
+    els.confirmTitle.textContent = title;
+    els.confirmDesc.textContent = desc;
+    state.pendingConfirmAction = onConfirm;
+    els.confirmModal.hidden = false;
+  }
+
+  function closeConfirm() {
+    els.confirmModal.hidden = true;
+    state.pendingConfirmAction = null;
+  }
+
+  function promptPresetDeletion(preset) {
+    var range = Storage.getPeriodRange(preset, Date.now());
+    if (!range) return;
+
+    var count = store.countByRange(range.fromTs, range.toTs);
+    if (count === 0) {
+      showToast('Không có hồ sơ nào thuộc mục "' + range.label + '"');
+      return;
+    }
+
+    var rangeText = range.fromTs === 0
+      ? 'tất cả dữ liệu lưu đến hết ngày ' + formatDateOnly(range.toTs)
+      : 'dữ liệu từ ngày ' + formatDateOnly(range.fromTs) + ' đến ' + formatDateOnly(range.toTs);
+
+    openConfirm(
+      'Xóa theo: ' + range.label,
+      'Hệ thống sẽ xóa ' + count + ' hồ sơ (' + rangeText + '). Thao tác này không thể hoàn tác.',
+      function () {
+        var result = store.removeByRange(range.fromTs, range.toTs);
+        refreshDrawerStats();
+        if (state.view === 'list') {
+          renderCustomerList();
+        }
+        showToast('Đã xóa ' + result.removedCount + ' hồ sơ (' + range.label + ')');
+      }
+    );
+  }
+
+  function initDefaultDateInputs() {
+    var todayStr = Storage.formatDateInputValue(Date.now());
+    var sevenDaysAgoStr = Storage.formatDateInputValue(Date.now() - 7 * 24 * 60 * 60 * 1000);
+    els.deleteFromDate.value = sevenDaysAgoStr;
+    els.deleteToDate.value = todayStr;
   }
 
   function bindEvents() {
@@ -480,7 +556,7 @@
       state.draft = Config.createDefaultCustomer();
       state.activeRegion = 'mnam';
       updateHeaderBadge();
-      showToast('Đã lưu "' + saved.fullName + '" (hạn lưu trữ 30 ngày)');
+      showToast('Đã lưu "' + saved.fullName + '"');
       switchView('list');
     });
 
@@ -496,6 +572,52 @@
           p.classList.toggle('is-active', p.dataset.filter === state.filterRole);
         });
         renderCustomerList();
+      });
+    });
+
+    els.deleteFromDate.addEventListener('change', updateRangePreviewCount);
+    els.deleteToDate.addEventListener('change', updateRangePreviewCount);
+
+    els.deleteByRangeBtn.addEventListener('click', function () {
+      var fromStr = els.deleteFromDate.value;
+      var toStr = els.deleteToDate.value;
+      if (!fromStr && !toStr) {
+        showToast('Vui lòng chọn ít nhất Từ ngày hoặc Đến ngày');
+        return;
+      }
+
+      var fromTs = fromStr ? Storage.parseLocalDateBoundary(fromStr, false) : null;
+      var toTs = toStr ? Storage.parseLocalDateBoundary(toStr, true) : null;
+
+      if (fromTs !== null && toTs !== null && fromTs > toTs) {
+        showToast('Từ ngày không được lớn hơn Đến ngày');
+        return;
+      }
+
+      var count = store.countByRange(fromTs, toTs);
+      if (count === 0) {
+        showToast('Không có hồ sơ nào trong khoảng ngày đã chọn');
+        return;
+      }
+
+      var labelFrom = fromStr ? formatDateOnly(fromTs) : 'trước đó';
+      var labelTo = toStr ? formatDateOnly(toTs) : 'hiện tại';
+
+      openConfirm(
+        'Xóa theo khoảng ngày',
+        'Xóa ' + count + ' hồ sơ được lưu từ ' + labelFrom + ' đến ' + labelTo + '?',
+        function () {
+          var result = store.removeByRange(fromTs, toTs);
+          refreshDrawerStats();
+          renderCustomerList();
+          showToast('Đã xóa ' + result.removedCount + ' hồ sơ trong khoảng ngày đã chọn');
+        }
+      );
+    });
+
+    els.presetButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        promptPresetDeletion(btn.dataset.preset);
       });
     });
 
@@ -522,27 +644,23 @@
       switchView('list');
     });
 
-    els.simulateExpiredBtn.addEventListener('click', function () {
-      var sample = Config.createDefaultCustomer();
-      sample.fullName = 'Khách cũ (31 ngày trước)';
-      sample.phone = '0900000031';
-      store.insertExpiredSampleForTest(sample, 31);
-      showToast('Đã chèn 1 bản ghi quá hạn 31 ngày. Hãy bấm "Chạy kiểm tra".');
-      // Hiển thị raw count trước khi purge bằng thông báo nhẹ
-      els.statLastCleanup.textContent = 'Có bản ghi chờ dọn (31 ngày)';
-    });
-
-    els.runCleanupBtn.addEventListener('click', function () {
-      var result = store.purgeExpired();
+    els.seedSamplesBtn.addEventListener('click', function () {
+      store.seedTimelineSamples();
       refreshDrawerStats();
       if (state.view === 'list') {
         renderCustomerList();
       }
-      if (result.removedCount > 0) {
-        showToast('Đã tự động xóa ' + result.removedCount + ' bản ghi quá 30 ngày!');
-      } else {
-        showToast('Không có bản ghi nào quá hạn 30 ngày.');
-      }
+      showToast('Đã thêm 4 khách mẫu (Hôm nay, 3 ngày, 14 ngày, 40 ngày trước)');
+    });
+
+    els.drawerDeleteWeekBtn.addEventListener('click', function () {
+      closeDrawer();
+      promptPresetDeletion('older_than_week');
+    });
+
+    els.drawerDeleteMonthBtn.addEventListener('click', function () {
+      closeDrawer();
+      promptPresetDeletion('older_than_month');
     });
 
     els.exportJsonBtn.addEventListener('click', function () {
@@ -551,7 +669,7 @@
       var url = URL.createObjectURL(blob);
       var a = document.createElement('a');
       a.href = url;
-      a.download = 'khach-hang-30-ngay.json';
+      a.download = 'khach-hang-backup.json';
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -560,23 +678,41 @@
     });
 
     els.clearAllDataBtn.addEventListener('click', function () {
-      store.clearAll();
-      refreshDrawerStats();
-      if (state.view === 'list') {
-        renderCustomerList();
+      var total = store.list().length;
+      if (total === 0) {
+        showToast('Danh sách hiện đang trống');
+        return;
       }
-      showToast('Đã xóa toàn bộ dữ liệu lưu trữ');
+      closeDrawer();
+      openConfirm(
+        'Xóa toàn bộ dữ liệu',
+        'Bạn chắc chắn muốn xóa toàn bộ ' + total + ' hồ sơ khách hàng đang lưu?',
+        function () {
+          store.clearAll();
+          refreshDrawerStats();
+          if (state.view === 'list') {
+            renderCustomerList();
+          }
+          showToast('Đã xóa toàn bộ dữ liệu lưu trữ');
+        }
+      );
+    });
+
+    // Confirmation modal bindings
+    els.confirmCancelBtn.addEventListener('click', closeConfirm);
+    els.confirmOkBtn.addEventListener('click', function () {
+      var action = state.pendingConfirmAction;
+      closeConfirm();
+      if (typeof action === 'function') {
+        action();
+      }
     });
   }
 
   function init() {
-    // Tự động dọn dữ liệu quá 30 ngày ngay khi mở app
-    var cleanup = store.purgeExpired();
+    initDefaultDateInputs();
     bindEvents();
     switchView('form');
-    if (cleanup.removedCount > 0) {
-      showToast('Đã tự động dọn ' + cleanup.removedCount + ' hồ sơ quá 30 ngày');
-    }
   }
 
   init();

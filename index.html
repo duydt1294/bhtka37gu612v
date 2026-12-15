@@ -24,7 +24,7 @@
       </header>
 
       <!-- Floating right-edge tab matching screenshots -->
-      <button type="button" class="edge-drawer-tab" id="edgeDrawerTab" title="Mở bảng lưu trữ & công cụ" aria-label="Mở bảng công cụ">
+      <button type="button" class="edge-drawer-tab" id="edgeDrawerTab" title="Mở bảng lưu trữ &amp; xóa theo thời gian" aria-label="Mở bảng công cụ">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="15 18 9 12 15 6"></polyline>
         </svg>
@@ -164,7 +164,7 @@
           <div class="form-footer-note" id="editingStatusNote" hidden></div>
         </section>
 
-        <!-- VIEW 2: DANH SÁCH KHÁCH HÀNG (QUẢN LÝ & LƯU TRỮ 30 NGÀY) -->
+        <!-- VIEW 2: DANH SÁCH KHÁCH HÀNG & XÓA THEO THỜI GIAN -->
         <section id="listView" class="view-section" hidden>
           <div class="list-toolbar">
             <input type="search" id="searchInput" class="search-input" placeholder="Tìm theo tên hoặc số ĐT..." />
@@ -175,9 +175,47 @@
             </div>
           </div>
 
-          <div class="retention-banner">
-            <span class="retention-dot"></span>
-            <span>Dữ liệu lưu tự động trên trình duyệt, <strong>tối đa 30 ngày</strong> kể từ lần cập nhật gần nhất.</span>
+          <!-- Manual Date-Range / Week / Month Cleanup Card -->
+          <div class="card cleanup-card">
+            <div class="cleanup-header">
+              <span class="cleanup-title">Xóa dữ liệu theo thời gian</span>
+              <span class="cleanup-hint" id="rangeMatchCount">0 hồ sơ</span>
+            </div>
+
+            <div class="date-range-grid">
+              <div class="notched-field date-field">
+                <label for="deleteFromDate">Từ ngày</label>
+                <input id="deleteFromDate" type="date" />
+              </div>
+              <div class="notched-field date-field">
+                <label for="deleteToDate">Đến ngày</label>
+                <input id="deleteToDate" type="date" />
+              </div>
+            </div>
+
+            <button type="button" class="range-delete-btn" id="deleteByRangeBtn">
+              Xóa từ ngày đến ngày
+            </button>
+
+            <div class="preset-section-label">Hoặc xóa nhanh theo tuần / tháng:</div>
+            <div class="preset-grid">
+              <button type="button" class="preset-btn" data-preset="this_week">
+                <strong>Xóa tuần này</strong>
+                <span>Từ Thứ 2 đến nay</span>
+              </button>
+              <button type="button" class="preset-btn" data-preset="this_month">
+                <strong>Xóa tháng này</strong>
+                <span>Từ ngày 01 đến nay</span>
+              </button>
+              <button type="button" class="preset-btn is-warning" data-preset="older_than_week">
+                <strong>Xóa cũ hơn 1 tuần</strong>
+                <span>Trước 7 ngày qua</span>
+              </button>
+              <button type="button" class="preset-btn is-warning" data-preset="older_than_month">
+                <strong>Xóa cũ hơn 1 tháng</strong>
+                <span>Trước 30 ngày qua</span>
+              </button>
+            </div>
           </div>
 
           <div id="customerListContainer" class="customer-list"></div>
@@ -191,8 +229,8 @@
       <aside class="side-drawer" id="sideDrawer" aria-hidden="true">
         <div class="drawer-header">
           <div>
-            <div class="drawer-title">Lưu trữ &amp; Dữ liệu (30 ngày)</div>
-            <div class="drawer-subtitle">LocalStorage + TTL Tự Động Dọn</div>
+            <div class="drawer-title">Lưu trữ &amp; Dọn dữ liệu</div>
+            <div class="drawer-subtitle">Lưu cục bộ - Tự chọn xóa theo ngày/tuần/tháng</div>
           </div>
           <button type="button" class="drawer-close-btn" id="closeDrawerBtn" aria-label="Đóng">✕</button>
         </div>
@@ -203,24 +241,24 @@
               <span>+ Tạo khách hàng mới</span>
             </button>
             <button type="button" class="drawer-nav-btn" id="navToListBtn">
-              <span>Danh sách đã lưu</span>
+              <span>Danh sách &amp; Xóa theo ngày</span>
               <span class="pill-count" id="drawerSavedCount">0</span>
             </button>
           </div>
 
           <div class="drawer-card">
-            <div class="drawer-card-title">Trạng thái bộ nhớ</div>
+            <div class="drawer-card-title">Trạng thái lưu trữ</div>
             <dl class="stats-grid">
               <div>
                 <dt>Cơ chế</dt>
                 <dd>localStorage (JSON)</dd>
               </div>
               <div>
-                <dt>Thời hạn tối đa</dt>
-                <dd>30 ngày (TTL)</dd>
+                <dt>Chế độ xóa</dt>
+                <dd>Thủ công theo thời gian</dd>
               </div>
               <div>
-                <dt>Số hồ sơ hợp lệ</dt>
+                <dt>Tổng hồ sơ</dt>
                 <dd id="statActiveCount">0</dd>
               </div>
               <div>
@@ -228,20 +266,21 @@
                 <dd id="statBytes">0 B</dd>
               </div>
               <div class="stats-full">
-                <dt>Kiểm tra dọn gần nhất</dt>
-                <dd id="statLastCleanup">--</dd>
+                <dt>Lần dọn dữ liệu gần nhất</dt>
+                <dd id="statLastCleanup">Chưa thực hiện</dd>
               </div>
             </dl>
           </div>
 
           <div class="drawer-card">
-            <div class="drawer-card-title">Kiểm thử cơ chế tự xóa sau 1 tháng</div>
+            <div class="drawer-card-title">Công cụ kiểm thử &amp; sao lưu</div>
             <p class="drawer-help">
-              Mỗi bản ghi có <code>updatedAt</code> và <code>expiresAt = updatedAt + 30 ngày</code>. Khi mở app hoặc đọc/ghi dữ liệu, bản ghi quá hạn sẽ tự động bị xóa.
+              Dữ liệu được lưu vĩnh viễn cho đến khi bạn tự bấm xóa theo <strong>Từ ngày – Đến ngày</strong>, theo <strong>Tuần</strong> hoặc theo <strong>Tháng</strong>.
             </p>
             <div class="drawer-actions-stack">
-              <button type="button" class="drawer-action-btn" id="simulateExpiredBtn">Giả lập 1 khách quá hạn 31 ngày</button>
-              <button type="button" class="drawer-action-btn is-accent" id="runCleanupBtn">Chạy kiểm tra &amp; dọn quá hạn</button>
+              <button type="button" class="drawer-action-btn is-accent" id="seedSamplesBtn">Tạo 4 khách mẫu nhiều mốc ngày</button>
+              <button type="button" class="drawer-action-btn" id="drawerDeleteWeekBtn">Xóa cũ hơn 1 tuần</button>
+              <button type="button" class="drawer-action-btn" id="drawerDeleteMonthBtn">Xóa cũ hơn 1 tháng</button>
               <button type="button" class="drawer-action-btn" id="exportJsonBtn">Xuất dữ liệu JSON</button>
               <button type="button" class="drawer-action-btn is-danger" id="clearAllDataBtn">Xóa toàn bộ dữ liệu</button>
             </div>
@@ -253,6 +292,18 @@
           </div>
         </div>
       </aside>
+
+      <!-- In-app Confirmation Modal -->
+      <div class="confirm-backdrop" id="confirmModal" hidden>
+        <div class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+          <h3 class="confirm-title" id="confirmTitle">Xác nhận xóa dữ liệu</h3>
+          <p class="confirm-desc" id="confirmDesc"></p>
+          <div class="confirm-actions">
+            <button type="button" class="confirm-btn is-cancel" id="confirmCancelBtn">Hủy</button>
+            <button type="button" class="confirm-btn is-confirm" id="confirmOkBtn">Xác nhận xóa</button>
+          </div>
+        </div>
+      </div>
 
       <!-- Toast -->
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>

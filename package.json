@@ -1,0 +1,9 @@
+{
+  "name": "gtest-customer-manager",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Web app mo phong quan ly khach hang 3 mien (M.NAM, M.BAC, M.TRUNG)",
+  "scripts": {
+    "test": "node --test tests/storage.test.js"
+  }
+}
