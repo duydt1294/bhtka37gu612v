@@ -1,34 +1,43 @@
-# GTest - Mô phỏng Web App Quản Lý Khách Hàng
+# GTest - Mô phỏng Web App Quản Lý Khách Hàng (MongoDB + Vercel)
 
-Ứng dụng web mô phỏng giao diện tạo & quản lý hồ sơ Khách / Chủ với bảng tỉ lệ `Cò` / `Trúng` theo 3 miền (`M.NAM`, `M.BẮC`, `M.TRUNG`).
+Ứng dụng web mô phỏng giao diện tạo & quản lý hồ sơ Khách / Chủ với bảng tỉ lệ `Cò` / `Trúng` theo 3 miền (`M.NAM`, `M.BẮC`, `M.TRUNG`), lưu trữ dữ liệu trên **MongoDB Atlas** (database `th1n342hgvtb3`, collection `th1n342hgvtb3`) thông qua Vercel Serverless Functions.
 
 ## Cấu trúc thư mục
-- `index.html`: Giao diện ứng dụng (màn hình `TẠO KHÁCH HÀNG`, `DANH SÁCH KHÁCH HÀNG`, và ngăn kéo quản lý dữ liệu).
-- `css/styles.css`: Thiết kế chuẩn theo ảnh mẫu di động.
-- `js/config.js`: Cấu hình các trường tỉ lệ mặc định của `M.NAM`, `M.BẮC`, `M.TRUNG`.
-- `js/storage.js`: Module lưu trữ `localStorage` kèm chức năng xóa chủ động theo khoảng ngày (`Từ ngày` – `Đến ngày`), theo tuần và theo tháng.
-- `js/app.js`: Logic điều khiển giao diện, chuyển tab giữ nguyên giá trị, lọc/tìm kiếm và hộp thoại xác nhận trước khi xóa.
-- `tests/storage.test.js`: Bộ kiểm thử đơn vị (Node.js) kiểm tra schema 3 miền và logic xóa theo khoảng ngày / tuần / tháng.
-- `vercel.json` & `.vercelignore`: Cấu hình triển khai tĩnh (Static Site) trên Vercel.
+- `index.html`, `css/styles.css`, `js/*`: Giao diện ứng dụng di động & logic frontend gọi `/api/customers`.
+- `api/customers.js`, `api/health.js`: Vercel Serverless Functions kết nối MongoDB Atlas.
+- `lib/mongodb.js`, `lib/customerRepo.js`: Quản lý connection pool MongoDB và thao tác CRUD / xóa theo ngày, tuần, tháng.
+- `server.js`: Server Node.js để chạy thử cục bộ kèm API (`/api/customers`, `/api/health`).
+- `.env.example`: Mẫu biến môi trường (`MONGODB_URI`, `MONGODB_DB`, `MONGODB_COLLECTION`).
+- `vercel.json`, `.vercelignore`: Cấu hình deploy lên Vercel.
+- `tests/*.test.js`: Bộ kiểm thử đơn vị (Node.js).
 
-## Cách chạy cục bộ
-1. Mở trực tiếp file `index.html` bằng trình duyệt.
-2. Chạy kiểm thử tự động:
+## Chạy cục bộ (Local)
+1. Cài dependencies:
+   ```powershell
+   npm install
+   ```
+2. Tạo file `.env` từ `.env.example` và thay `<db_password>` bằng mật khẩu thật của MongoDB user `duydemo1294`:
+   ```env
+   MONGODB_URI=mongodb+srv://duydemo1294:MAT_KHAU_CUA_BAN@duydt19.ayap1vy.mongodb.net/th1n342hgvtb3?retryWrites=true&w=majority&appName=duydt19
+   MONGODB_DB=th1n342hgvtb3
+   MONGODB_COLLECTION=th1n342hgvtb3
+   PORT=3000
+   ```
+3. Chạy server:
+   ```powershell
+   npm start
+   ```
+   Sau đó mở `http://localhost:3000`.
+4. Chạy kiểm thử:
    ```powershell
    npm test
    ```
 
 ## Deploy lên Vercel
-Dự án là static site thuần HTML/CSS/JS (không cần bước build):
-
-### Cách 1: Deploy qua Vercel CLI
-```powershell
-npx vercel
-npx vercel --prod
-```
-
-### Cách 2: Deploy qua Git (GitHub / GitLab / Bitbucket)
-1. Push thư mục dự án lên repository Git của bạn.
-2. Vào [Vercel Dashboard](https://vercel.com/new) → **Import Project** → chọn repository.
-3. Giữ nguyên cấu hình (Framework Preset: **Other**, Build Command: để trống, Output Directory: `.`) — `vercel.json` sẽ tự động áp dụng.
-4. Bấm **Deploy**.
+1. Trên **MongoDB Atlas → Network Access**, đảm bảo cho phép IP truy cập từ Vercel (thường thêm `0.0.0.0/0` vì IP của Vercel Serverless thay đổi động).
+2. Import dự án lên Vercel (hoặc chạy `npx vercel --prod`).
+3. Vào **Vercel Dashboard → Project Settings → Environment Variables**, thêm 3 biến:
+   - `MONGODB_URI`: `mongodb+srv://duydemo1294:MAT_KHAU_CUA_BAN@duydt19.ayap1vy.mongodb.net/th1n342hgvtb3?retryWrites=true&w=majority&appName=duydt19`
+   - `MONGODB_DB`: `th1n342hgvtb3`
+   - `MONGODB_COLLECTION`: `th1n342hgvtb3`
+4. Redeploy lại để biến môi trường có hiệu lực.

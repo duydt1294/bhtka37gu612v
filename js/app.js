@@ -3,7 +3,11 @@
 
   var Config = window.AppConfig;
   var Storage = window.AppStorage;
-  var store = Storage.createCustomerStore();
+
+  var isFileProtocol = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
+  var store = isFileProtocol
+    ? Storage.createCustomerStore()
+    : Storage.createRemoteCustomerStore('/api/customers');
 
   var state = {
     view: 'form', // 'form' | 'list'
@@ -11,6 +15,7 @@
     draft: Config.createDefaultCustomer(),
     filterRole: 'all',
     searchQuery: '',
+    recordsCache: [],
     pendingConfirmAction: null
   };
 
@@ -23,6 +28,7 @@
     appContent: document.getElementById('appContent'),
     formView: document.getElementById('formView'),
     listView: document.getElementById('listView'),
+    dbStatusBanner: document.getElementById('dbStatusBanner'),
 
     fullNameInput: document.getElementById('fullNameInput'),
     phoneInput: document.getElementById('phoneInput'),
@@ -54,7 +60,11 @@
     closeDrawerBtn: document.getElementById('closeDrawerBtn'),
     navToCreateBtn: document.getElementById('navToCreateBtn'),
     navToListBtn: document.getElementById('navToListBtn'),
+    drawerSubtitle: document.getElementById('drawerSubtitle'),
     drawerSavedCount: document.getElementById('drawerSavedCount'),
+    statConnStatus: document.getElementById('statConnStatus'),
+    statDbName: document.getElementById('statDbName'),
+    statCollectionName: document.getElementById('statCollectionName'),
     statActiveCount: document.getElementById('statActiveCount'),
     statBytes: document.getElementById('statBytes'),
     statLastCleanup: document.getElementById('statLastCleanup'),
@@ -83,7 +93,7 @@
     }
     toastTimer = setTimeout(function () {
       els.toast.hidden = true;
-    }, 2600);
+    }, 3000);
   }
 
   function formatDateTime(ts) {
@@ -112,11 +122,34 @@
     return (bytes / 1024).toFixed(2) + ' KB';
   }
 
-  function updateHeaderBadge() {
-    var count = store.list().length;
+  function updateHeaderBadge(count) {
     els.headerBadgeCount.textContent = String(count);
     els.headerBadgeCount.hidden = count === 0;
     els.drawerSavedCount.textContent = String(count);
+  }
+
+  function renderDbStatusBanner(stats) {
+    if (!stats) {
+      els.dbStatusBanner.hidden = true;
+      return;
+    }
+    if (stats.mode === 'localStorage') {
+      els.dbStatusBanner.className = 'status-alert';
+      els.dbStatusBanner.hidden = false;
+      els.dbStatusBanner.textContent =
+        'Đang mở trực tiếp qua file:// nên lưu tạm vào localStorage. Để lưu lên MongoDB, hãy chạy qua server (npm start) hoặc Vercel.';
+      return;
+    }
+    if (!stats.connected) {
+      els.dbStatusBanner.className = 'status-alert';
+      els.dbStatusBanner.hidden = false;
+      els.dbStatusBanner.textContent = 'Chưa kết nối được MongoDB: ' + (stats.error || 'Kiểm tra MONGODB_URI');
+      return;
+    }
+    els.dbStatusBanner.className = 'status-alert is-ok';
+    els.dbStatusBanner.hidden = false;
+    els.dbStatusBanner.textContent =
+      'Đã kết nối MongoDB • DB: ' + stats.database + ' • Collection: ' + stats.collection;
   }
 
   function createNotchedRateField(id, labelText, value, onInput) {
@@ -268,7 +301,7 @@
     renderRegionSection();
   }
 
-  function updateRangePreviewCount() {
+  async function updateRangePreviewCount() {
     var fromTs = els.deleteFromDate.value ? Storage.parseLocalDateBoundary(els.deleteFromDate.value, false) : null;
     var toTs = els.deleteToDate.value ? Storage.parseLocalDateBoundary(els.deleteToDate.value, true) : null;
 
@@ -277,12 +310,15 @@
       return;
     }
 
-    var count = store.countByRange(fromTs, toTs);
-    els.rangeMatchCount.textContent = count + ' hồ sơ';
+    try {
+      var count = await store.countByRange(fromTs, toTs);
+      els.rangeMatchCount.textContent = count + ' hồ sơ';
+    } catch (_) {
+      els.rangeMatchCount.textContent = '-- hồ sơ';
+    }
   }
 
-  function renderCustomerList() {
-    var records = store.list();
+  function drawCustomerCards(records) {
     var query = state.searchQuery.trim().toLowerCase();
 
     var filtered = records.filter(function (rec) {
@@ -297,7 +333,6 @@
       return true;
     });
 
-    updateRangePreviewCount();
     els.customerListContainer.innerHTML = '';
 
     if (filtered.length === 0) {
@@ -362,21 +397,29 @@
       editBtn.type = 'button';
       editBtn.className = 'item-btn';
       editBtn.textContent = 'Chỉnh sửa';
-      editBtn.addEventListener('click', function () {
-        state.draft = store.getById(rec.id) || Config.createDefaultCustomer();
-        switchView('form');
+      editBtn.addEventListener('click', async function () {
+        try {
+          var loaded = await store.getById(rec.id);
+          state.draft = loaded || Config.createDefaultCustomer();
+          await switchView('form');
+        } catch (err) {
+          showToast(err.message || 'Không tải được hồ sơ');
+        }
       });
 
       var deleteBtn = document.createElement('button');
       deleteBtn.type = 'button';
       deleteBtn.className = 'item-btn is-delete';
       deleteBtn.textContent = 'Xóa';
-      deleteBtn.addEventListener('click', function () {
-        store.remove(rec.id);
-        updateHeaderBadge();
-        renderCustomerList();
-        refreshDrawerStats();
-        showToast('Đã xóa hồ sơ ' + (rec.fullName || 'khách hàng'));
+      deleteBtn.addEventListener('click', async function () {
+        try {
+          await store.remove(rec.id);
+          await renderCustomerList();
+          await refreshDrawerStats();
+          showToast('Đã xóa hồ sơ ' + (rec.fullName || 'khách hàng'));
+        } catch (err) {
+          showToast(err.message || 'Lỗi khi xóa hồ sơ');
+        }
       });
 
       actions.appendChild(editBtn);
@@ -389,7 +432,24 @@
     });
   }
 
-  function switchView(targetView) {
+  async function renderCustomerList() {
+    try {
+      var stats = await store.getStats();
+      renderDbStatusBanner(stats);
+      state.recordsCache = Array.isArray(stats.records) ? stats.records : await store.list();
+      updateHeaderBadge(state.recordsCache.length);
+      drawCustomerCards(state.recordsCache);
+      await updateRangePreviewCount();
+    } catch (err) {
+      els.customerListContainer.innerHTML = '';
+      var errBox = document.createElement('div');
+      errBox.className = 'empty-state';
+      errBox.textContent = 'Không tải được dữ liệu: ' + (err.message || 'Lỗi kết nối');
+      els.customerListContainer.appendChild(errBox);
+    }
+  }
+
+  async function switchView(targetView) {
     state.view = targetView;
     if (targetView === 'form') {
       els.formView.hidden = false;
@@ -401,27 +461,38 @@
       els.listView.hidden = false;
       els.headerBackLabel.textContent = 'Tạo mới';
       els.headerTitle.textContent = 'DANH SÁCH KHÁCH HÀNG';
-      renderCustomerList();
+      await renderCustomerList();
     }
     els.appContent.scrollTop = 0;
-    updateHeaderBadge();
   }
 
-  function refreshDrawerStats() {
-    var stats = store.getStats();
-    var records = store.list();
-    els.statActiveCount.textContent = String(stats.totalCount);
-    els.statBytes.textContent = formatBytes(stats.approxBytes);
+  async function refreshDrawerStats() {
+    var stats = await store.getStats();
+    var records = Array.isArray(stats.records) ? stats.records : await store.list();
+    state.recordsCache = records;
+
+    els.drawerSubtitle.textContent = stats.mode === 'mongodb'
+      ? 'MongoDB Atlas (th1n342hgvtb3)'
+      : 'LocalStorage (Chế độ file://)';
+    els.statConnStatus.textContent = stats.connected
+      ? 'Đã kết nối'
+      : ('Lỗi: ' + (stats.error || 'Ngắt kết nối'));
+    els.statDbName.textContent = stats.database || 'th1n342hgvtb3';
+    els.statCollectionName.textContent = stats.collection || 'th1n342hgvtb3';
+    els.statActiveCount.textContent = String(stats.totalCount || 0);
+    els.statBytes.textContent = formatBytes(stats.approxBytes || 0);
     els.statLastCleanup.textContent = formatDateTime(stats.lastManualCleanupAt);
     els.jsonPreview.textContent = JSON.stringify(records, null, 2);
-    updateHeaderBadge();
+
+    updateHeaderBadge(records.length);
+    renderDbStatusBanner(stats);
   }
 
   function openDrawer() {
-    refreshDrawerStats();
     els.drawerBackdrop.hidden = false;
     els.sideDrawer.classList.add('is-open');
     els.sideDrawer.setAttribute('aria-hidden', 'false');
+    refreshDrawerStats();
   }
 
   function closeDrawer() {
@@ -442,32 +513,36 @@
     state.pendingConfirmAction = null;
   }
 
-  function promptPresetDeletion(preset) {
+  async function promptPresetDeletion(preset) {
     var range = Storage.getPeriodRange(preset, Date.now());
     if (!range) return;
 
-    var count = store.countByRange(range.fromTs, range.toTs);
-    if (count === 0) {
-      showToast('Không có hồ sơ nào thuộc mục "' + range.label + '"');
-      return;
-    }
-
-    var rangeText = range.fromTs === 0
-      ? 'tất cả dữ liệu lưu đến hết ngày ' + formatDateOnly(range.toTs)
-      : 'dữ liệu từ ngày ' + formatDateOnly(range.fromTs) + ' đến ' + formatDateOnly(range.toTs);
-
-    openConfirm(
-      'Xóa theo: ' + range.label,
-      'Hệ thống sẽ xóa ' + count + ' hồ sơ (' + rangeText + '). Thao tác này không thể hoàn tác.',
-      function () {
-        var result = store.removeByRange(range.fromTs, range.toTs);
-        refreshDrawerStats();
-        if (state.view === 'list') {
-          renderCustomerList();
-        }
-        showToast('Đã xóa ' + result.removedCount + ' hồ sơ (' + range.label + ')');
+    try {
+      var count = await store.countByRange(range.fromTs, range.toTs);
+      if (count === 0) {
+        showToast('Không có hồ sơ nào thuộc mục "' + range.label + '"');
+        return;
       }
-    );
+
+      var rangeText = range.fromTs === 0
+        ? 'tất cả dữ liệu lưu đến hết ngày ' + formatDateOnly(range.toTs)
+        : 'dữ liệu từ ngày ' + formatDateOnly(range.fromTs) + ' đến ' + formatDateOnly(range.toTs);
+
+      openConfirm(
+        'Xóa theo: ' + range.label,
+        'Hệ thống sẽ xóa ' + count + ' hồ sơ trên MongoDB (' + rangeText + '). Thao tác này không thể hoàn tác.',
+        async function () {
+          var result = await store.removeByRange(range.fromTs, range.toTs);
+          await refreshDrawerStats();
+          if (state.view === 'list') {
+            await renderCustomerList();
+          }
+          showToast('Đã xóa ' + result.removedCount + ' hồ sơ (' + range.label + ')');
+        }
+      );
+    } catch (err) {
+      showToast(err.message || 'Không kiểm tra được dữ liệu');
+    }
   }
 
   function initDefaultDateInputs() {
@@ -542,7 +617,7 @@
       state.draft.regions[state.activeRegion].phanTramHoi = e.target.value;
     });
 
-    els.saveCustomerBtn.addEventListener('click', function () {
+    els.saveCustomerBtn.addEventListener('click', async function () {
       var trimmedName = (state.draft.fullName || '').trim();
       if (!trimmedName) {
         showToast('Vui lòng nhập Họ tên khách hàng');
@@ -552,17 +627,27 @@
       state.draft.fullName = trimmedName;
       state.draft.phone = (state.draft.phone || '').trim();
 
-      var saved = store.save(state.draft);
-      state.draft = Config.createDefaultCustomer();
-      state.activeRegion = 'mnam';
-      updateHeaderBadge();
-      showToast('Đã lưu "' + saved.fullName + '"');
-      switchView('list');
+      var originalLabel = els.saveCustomerBtn.textContent;
+      els.saveCustomerBtn.disabled = true;
+      els.saveCustomerBtn.textContent = 'ĐANG LƯU...';
+
+      try {
+        var saved = await store.save(state.draft);
+        state.draft = Config.createDefaultCustomer();
+        state.activeRegion = 'mnam';
+        showToast('Đã lưu "' + saved.fullName + '"');
+        await switchView('list');
+      } catch (err) {
+        showToast('Lỗi lưu MongoDB: ' + (err.message || 'Không lưu được'));
+      } finally {
+        els.saveCustomerBtn.disabled = false;
+        els.saveCustomerBtn.textContent = originalLabel;
+      }
     });
 
     els.searchInput.addEventListener('input', function (e) {
       state.searchQuery = e.target.value;
-      renderCustomerList();
+      drawCustomerCards(state.recordsCache);
     });
 
     els.filterPills.forEach(function (pill) {
@@ -571,14 +656,14 @@
         els.filterPills.forEach(function (p) {
           p.classList.toggle('is-active', p.dataset.filter === state.filterRole);
         });
-        renderCustomerList();
+        drawCustomerCards(state.recordsCache);
       });
     });
 
     els.deleteFromDate.addEventListener('change', updateRangePreviewCount);
     els.deleteToDate.addEventListener('change', updateRangePreviewCount);
 
-    els.deleteByRangeBtn.addEventListener('click', function () {
+    els.deleteByRangeBtn.addEventListener('click', async function () {
       var fromStr = els.deleteFromDate.value;
       var toStr = els.deleteToDate.value;
       if (!fromStr && !toStr) {
@@ -594,25 +679,29 @@
         return;
       }
 
-      var count = store.countByRange(fromTs, toTs);
-      if (count === 0) {
-        showToast('Không có hồ sơ nào trong khoảng ngày đã chọn');
-        return;
-      }
-
-      var labelFrom = fromStr ? formatDateOnly(fromTs) : 'trước đó';
-      var labelTo = toStr ? formatDateOnly(toTs) : 'hiện tại';
-
-      openConfirm(
-        'Xóa theo khoảng ngày',
-        'Xóa ' + count + ' hồ sơ được lưu từ ' + labelFrom + ' đến ' + labelTo + '?',
-        function () {
-          var result = store.removeByRange(fromTs, toTs);
-          refreshDrawerStats();
-          renderCustomerList();
-          showToast('Đã xóa ' + result.removedCount + ' hồ sơ trong khoảng ngày đã chọn');
+      try {
+        var count = await store.countByRange(fromTs, toTs);
+        if (count === 0) {
+          showToast('Không có hồ sơ nào trong khoảng ngày đã chọn');
+          return;
         }
-      );
+
+        var labelFrom = fromStr ? formatDateOnly(fromTs) : 'trước đó';
+        var labelTo = toStr ? formatDateOnly(toTs) : 'hiện tại';
+
+        openConfirm(
+          'Xóa theo khoảng ngày',
+          'Xóa ' + count + ' hồ sơ được lưu từ ' + labelFrom + ' đến ' + labelTo + '?',
+          async function () {
+            var result = await store.removeByRange(fromTs, toTs);
+            await refreshDrawerStats();
+            await renderCustomerList();
+            showToast('Đã xóa ' + result.removedCount + ' hồ sơ trong khoảng ngày đã chọn');
+          }
+        );
+      } catch (err) {
+        showToast(err.message || 'Lỗi kiểm tra khoảng ngày');
+      }
     });
 
     els.presetButtons.forEach(function (btn) {
@@ -644,13 +733,17 @@
       switchView('list');
     });
 
-    els.seedSamplesBtn.addEventListener('click', function () {
-      store.seedTimelineSamples();
-      refreshDrawerStats();
-      if (state.view === 'list') {
-        renderCustomerList();
+    els.seedSamplesBtn.addEventListener('click', async function () {
+      try {
+        await store.seedTimelineSamples();
+        await refreshDrawerStats();
+        if (state.view === 'list') {
+          await renderCustomerList();
+        }
+        showToast('Đã thêm 4 khách mẫu vào MongoDB');
+      } catch (err) {
+        showToast('Lỗi thêm mẫu: ' + (err.message || 'Không kết nối được'));
       }
-      showToast('Đã thêm 4 khách mẫu (Hôm nay, 3 ngày, 14 ngày, 40 ngày trước)');
     });
 
     els.drawerDeleteWeekBtn.addEventListener('click', function () {
@@ -663,56 +756,73 @@
       promptPresetDeletion('older_than_month');
     });
 
-    els.exportJsonBtn.addEventListener('click', function () {
-      var records = store.list();
-      var blob = new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' });
-      var url = URL.createObjectURL(blob);
-      var a = document.createElement('a');
-      a.href = url;
-      a.download = 'khach-hang-backup.json';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('Đã xuất file JSON');
+    els.exportJsonBtn.addEventListener('click', async function () {
+      try {
+        var records = await store.list();
+        var blob = new Blob([JSON.stringify(records, null, 2)], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = 'khach-hang-mongodb-backup.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Đã xuất file JSON');
+      } catch (err) {
+        showToast(err.message || 'Lỗi xuất JSON');
+      }
     });
 
-    els.clearAllDataBtn.addEventListener('click', function () {
-      var total = store.list().length;
-      if (total === 0) {
-        showToast('Danh sách hiện đang trống');
-        return;
-      }
-      closeDrawer();
-      openConfirm(
-        'Xóa toàn bộ dữ liệu',
-        'Bạn chắc chắn muốn xóa toàn bộ ' + total + ' hồ sơ khách hàng đang lưu?',
-        function () {
-          store.clearAll();
-          refreshDrawerStats();
-          if (state.view === 'list') {
-            renderCustomerList();
-          }
-          showToast('Đã xóa toàn bộ dữ liệu lưu trữ');
+    els.clearAllDataBtn.addEventListener('click', async function () {
+      try {
+        var records = await store.list();
+        if (records.length === 0) {
+          showToast('Danh sách hiện đang trống');
+          return;
         }
-      );
+        closeDrawer();
+        openConfirm(
+          'Xóa toàn bộ dữ liệu',
+          'Bạn chắc chắn muốn xóa toàn bộ ' + records.length + ' hồ sơ khách hàng trên MongoDB?',
+          async function () {
+            await store.clearAll();
+            await refreshDrawerStats();
+            if (state.view === 'list') {
+              await renderCustomerList();
+            }
+            showToast('Đã xóa toàn bộ dữ liệu');
+          }
+        );
+      } catch (err) {
+        showToast(err.message || 'Lỗi kết nối MongoDB');
+      }
     });
 
     // Confirmation modal bindings
     els.confirmCancelBtn.addEventListener('click', closeConfirm);
-    els.confirmOkBtn.addEventListener('click', function () {
+    els.confirmOkBtn.addEventListener('click', async function () {
       var action = state.pendingConfirmAction;
       closeConfirm();
       if (typeof action === 'function') {
-        action();
+        try {
+          await action();
+        } catch (err) {
+          showToast(err.message || 'Thao tác thất bại');
+        }
       }
     });
   }
 
-  function init() {
+  async function init() {
     initDefaultDateInputs();
     bindEvents();
-    switchView('form');
+    await switchView('form');
+    try {
+      await refreshDrawerStats();
+    } catch (_) {
+      // Lỗi hiển thị trong ngăn kéo và banner khi mở danh sách.
+    }
   }
 
   init();

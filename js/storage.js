@@ -76,10 +76,6 @@
 
   /**
    * Tính khoảng timestamp [fromTs, toTs] cho các nút xóa nhanh theo tuần hoặc theo tháng.
-   * - this_week: Từ Thứ 2 đầu tuần hiện tại đến cuối ngày hôm nay.
-   * - this_month: Từ ngày 01 đầu tháng hiện tại đến cuối ngày hôm nay.
-   * - older_than_week: Mọi dữ liệu có ngày lưu trước 7 ngày gần đây.
-   * - older_than_month: Mọi dữ liệu có ngày lưu trước 1 tháng (30 ngày) gần đây.
    */
   function getPeriodRange(preset, nowTs) {
     var base = new Date(typeof nowTs === 'number' ? nowTs : Date.now());
@@ -131,7 +127,7 @@
   }
 
   /**
-   * Khởi tạo kho lưu trữ khách hàng (không tự động xóa, người dùng tự xóa theo khoảng ngày / tuần / tháng).
+   * Kho lưu trữ cục bộ (localStorage) - dùng làm fallback khi mở file:// trực tiếp hoặc cho unit test.
    */
   function createCustomerStore(options) {
     var opts = options || {};
@@ -238,7 +234,6 @@
       return deleted;
     }
 
-    /** Đếm số bản ghi nằm trong khoảng [fromTs, toTs]. */
     function countByRange(fromTs, toTs) {
       var envelope = readEnvelope();
       var count = 0;
@@ -250,7 +245,6 @@
       return count;
     }
 
-    /** Xóa các bản ghi nằm trong khoảng timestamp [fromTs, toTs]. */
     function removeByRange(fromTs, toTs) {
       var now = nowFn();
       var envelope = readEnvelope();
@@ -278,14 +272,12 @@
       };
     }
 
-    /** Xóa theo chuỗi ngày từ YYYY-MM-DD đến YYYY-MM-DD (bao gồm trọn cả 2 ngày). */
     function removeByDateStrings(fromDateStr, toDateStr) {
       var fromTs = fromDateStr ? parseLocalDateBoundary(fromDateStr, false) : null;
       var toTs = toDateStr ? parseLocalDateBoundary(toDateStr, true) : null;
       return removeByRange(fromTs, toTs);
     }
 
-    /** Xóa nhanh theo preset: 'this_week', 'this_month', 'older_than_week', 'older_than_month'. */
     function removeByPreset(preset) {
       var range = getPeriodRange(preset, nowFn());
       if (!range) {
@@ -294,7 +286,6 @@
       return removeByRange(range.fromTs, range.toTs);
     }
 
-    /** Tạo dữ liệu mẫu ở nhiều mốc thời gian (hôm nay, trong tuần, trong tháng, >1 tháng) để dễ kiểm thử. */
     function seedTimelineSamples() {
       var now = nowFn();
       var samples = [
@@ -325,6 +316,10 @@
       var envelope = readEnvelope();
       var raw = adapter.getItem(storageKey) || '';
       return {
+        mode: 'localStorage',
+        connected: true,
+        database: 'Trình duyệt (Local)',
+        collection: storageKey,
         totalCount: envelope.records.length,
         lastManualCleanupAt: envelope.lastManualCleanupAt,
         approxBytes: raw.length * 2,
@@ -347,8 +342,184 @@
     };
   }
 
+  /**
+   * Kho lưu trữ kết nối trực tiếp MongoDB thông qua Vercel Serverless API (/api/customers).
+   */
+  function createRemoteCustomerStore(apiBase) {
+    var base = apiBase || '/api/customers';
+    var lastManualCleanupAt = null;
+    var cachedRecords = [];
+    var connectionMeta = {
+      mode: 'mongodb',
+      connected: false,
+      database: 'th1n342hgvtb3',
+      collection: 'th1n342hgvtb3',
+      error: null
+    };
+
+    function requestJson(url, options) {
+      return fetch(url, options).then(function (res) {
+        return res.json().catch(function () {
+          return { ok: false, error: 'Phản hồi máy chủ không hợp lệ (HTTP ' + res.status + ')' };
+        }).then(function (data) {
+          if (!res.ok || !data.ok) {
+            var err = new Error(data.error || 'Lỗi máy chủ HTTP ' + res.status);
+            err.status = res.status;
+            throw err;
+          }
+          return data;
+        });
+      });
+    }
+
+    function buildRangeParams(fromTs, toTs) {
+      var parts = [];
+      if (typeof fromTs === 'number' && !isNaN(fromTs)) {
+        parts.push('fromTs=' + encodeURIComponent(String(fromTs)));
+      }
+      if (typeof toTs === 'number' && !isNaN(toTs)) {
+        parts.push('toTs=' + encodeURIComponent(String(toTs)));
+      }
+      return parts.join('&');
+    }
+
+    function checkHealth() {
+      return fetch('/api/health')
+        .then(function (res) { return res.json(); })
+        .then(function (data) {
+          connectionMeta.connected = Boolean(data && data.ok);
+          connectionMeta.database = (data && data.database) || 'th1n342hgvtb3';
+          connectionMeta.collection = (data && data.collection) || 'th1n342hgvtb3';
+          connectionMeta.error = (data && data.ok) ? null : ((data && data.error) || 'Chưa kết nối MongoDB');
+          return clone(connectionMeta);
+        })
+        .catch(function (err) {
+          connectionMeta.connected = false;
+          connectionMeta.error = err.message || 'Không gọi được /api/health';
+          return clone(connectionMeta);
+        });
+    }
+
+    function list() {
+      return requestJson(base).then(function (data) {
+        connectionMeta.connected = true;
+        connectionMeta.error = null;
+        if (data.database) connectionMeta.database = data.database;
+        if (data.collection) connectionMeta.collection = data.collection;
+        cachedRecords = Array.isArray(data.records) ? data.records : [];
+        return cachedRecords;
+      }).catch(function (err) {
+        connectionMeta.connected = false;
+        connectionMeta.error = err.message;
+        throw err;
+      });
+    }
+
+    function getById(id) {
+      return requestJson(base + '?id=' + encodeURIComponent(id)).then(function (data) {
+        return data.customer || null;
+      });
+    }
+
+    function save(customerData) {
+      return requestJson(base, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ customer: customerData })
+      }).then(function (data) {
+        return data.customer;
+      });
+    }
+
+    function remove(id) {
+      return requestJson(base + '?id=' + encodeURIComponent(id), {
+        method: 'DELETE'
+      }).then(function (data) {
+        return Boolean(data.deleted);
+      });
+    }
+
+    function countByRange(fromTs, toTs) {
+      var qs = buildRangeParams(fromTs, toTs);
+      var url = base + '?action=count' + (qs ? '&' + qs : '');
+      return requestJson(url).then(function (data) {
+        return data.count || 0;
+      });
+    }
+
+    function removeByRange(fromTs, toTs) {
+      var qs = buildRangeParams(fromTs, toTs);
+      var url = base + '?action=range' + (qs ? '&' + qs : '');
+      return requestJson(url, { method: 'DELETE' }).then(function (data) {
+        if (data.removedCount > 0) {
+          lastManualCleanupAt = data.cleanedAt || Date.now();
+        }
+        return data;
+      });
+    }
+
+    function seedTimelineSamples() {
+      return requestJson(base + '?action=seed', { method: 'POST' }).then(function (data) {
+        return data.records || [];
+      });
+    }
+
+    function clearAll() {
+      return requestJson(base + '?action=all', { method: 'DELETE' }).then(function (data) {
+        lastManualCleanupAt = Date.now();
+        return data.removedCount || 0;
+      });
+    }
+
+    function getStats() {
+      return list()
+        .then(function (records) {
+          var raw = JSON.stringify(records);
+          return {
+            mode: 'mongodb',
+            connected: true,
+            error: null,
+            database: connectionMeta.database,
+            collection: connectionMeta.collection,
+            totalCount: records.length,
+            lastManualCleanupAt: lastManualCleanupAt,
+            approxBytes: raw.length * 2,
+            records: records
+          };
+        })
+        .catch(function (err) {
+          return {
+            mode: 'mongodb',
+            connected: false,
+            error: err.message,
+            database: connectionMeta.database,
+            collection: connectionMeta.collection,
+            totalCount: cachedRecords.length,
+            lastManualCleanupAt: lastManualCleanupAt,
+            approxBytes: 0,
+            records: cachedRecords
+          };
+        });
+    }
+
+    return {
+      isRemote: true,
+      checkHealth: checkHealth,
+      list: list,
+      getById: getById,
+      save: save,
+      remove: remove,
+      countByRange: countByRange,
+      removeByRange: removeByRange,
+      seedTimelineSamples: seedTimelineSamples,
+      clearAll: clearAll,
+      getStats: getStats
+    };
+  }
+
   return {
     createCustomerStore: createCustomerStore,
+    createRemoteCustomerStore: createRemoteCustomerStore,
     createMemoryAdapter: createMemoryAdapter,
     parseLocalDateBoundary: parseLocalDateBoundary,
     formatDateInputValue: formatDateInputValue,

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Quản Lý Khách Hàng - Mô Phỏng App</title>
+  <title>Quản Lý Khách Hàng - MongoDB &amp; Vercel</title>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -24,7 +24,7 @@
       </header>
 
       <!-- Floating right-edge tab matching screenshots -->
-      <button type="button" class="edge-drawer-tab" id="edgeDrawerTab" title="Mở bảng lưu trữ &amp; xóa theo thời gian" aria-label="Mở bảng công cụ">
+      <button type="button" class="edge-drawer-tab" id="edgeDrawerTab" title="Mở bảng MongoDB &amp; công cụ" aria-label="Mở bảng công cụ">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="15 18 9 12 15 6"></polyline>
         </svg>
@@ -166,6 +166,8 @@
 
         <!-- VIEW 2: DANH SÁCH KHÁCH HÀNG & XÓA THEO THỜI GIAN -->
         <section id="listView" class="view-section" hidden>
+          <div class="status-alert" id="dbStatusBanner" hidden></div>
+
           <div class="list-toolbar">
             <input type="search" id="searchInput" class="search-input" placeholder="Tìm theo tên hoặc số ĐT..." />
             <div class="filter-pills">
@@ -229,8 +231,8 @@
       <aside class="side-drawer" id="sideDrawer" aria-hidden="true">
         <div class="drawer-header">
           <div>
-            <div class="drawer-title">Lưu trữ &amp; Dọn dữ liệu</div>
-            <div class="drawer-subtitle">Lưu cục bộ - Tự chọn xóa theo ngày/tuần/tháng</div>
+            <div class="drawer-title">MongoDB &amp; Dọn dữ liệu</div>
+            <div class="drawer-subtitle" id="drawerSubtitle">Kết nối MongoDB Atlas</div>
           </div>
           <button type="button" class="drawer-close-btn" id="closeDrawerBtn" aria-label="Đóng">✕</button>
         </div>
@@ -250,23 +252,27 @@
             <div class="drawer-card-title">Trạng thái lưu trữ</div>
             <dl class="stats-grid">
               <div>
-                <dt>Cơ chế</dt>
-                <dd>localStorage (JSON)</dd>
+                <dt>Trạng thái</dt>
+                <dd id="statConnStatus">Đang kiểm tra...</dd>
               </div>
               <div>
-                <dt>Chế độ xóa</dt>
-                <dd>Thủ công theo thời gian</dd>
+                <dt>Database</dt>
+                <dd id="statDbName">th1n342hgvtb3</dd>
+              </div>
+              <div>
+                <dt>Collection</dt>
+                <dd id="statCollectionName">th1n342hgvtb3</dd>
               </div>
               <div>
                 <dt>Tổng hồ sơ</dt>
                 <dd id="statActiveCount">0</dd>
               </div>
               <div>
-                <dt>Dung lượng</dt>
+                <dt>Dung lượng JSON</dt>
                 <dd id="statBytes">0 B</dd>
               </div>
-              <div class="stats-full">
-                <dt>Lần dọn dữ liệu gần nhất</dt>
+              <div>
+                <dt>Lần dọn gần nhất</dt>
                 <dd id="statLastCleanup">Chưa thực hiện</dd>
               </div>
             </dl>
@@ -275,7 +281,7 @@
           <div class="drawer-card">
             <div class="drawer-card-title">Công cụ kiểm thử &amp; sao lưu</div>
             <p class="drawer-help">
-              Dữ liệu được lưu vĩnh viễn cho đến khi bạn tự bấm xóa theo <strong>Từ ngày – Đến ngày</strong>, theo <strong>Tuần</strong> hoặc theo <strong>Tháng</strong>.
+              Dữ liệu được lưu trên MongoDB (database &amp; collection <code>th1n342hgvtb3</code>) và chỉ xóa khi bạn tự chọn xóa theo ngày, tuần hoặc tháng.
             </p>
             <div class="drawer-actions-stack">
               <button type="button" class="drawer-action-btn is-accent" id="seedSamplesBtn">Tạo 4 khách mẫu nhiều mốc ngày</button>
@@ -287,7 +293,7 @@
           </div>
 
           <div class="drawer-card">
-            <div class="drawer-card-title">JSON thực tế đang lưu</div>
+            <div class="drawer-card-title">JSON thực tế từ MongoDB</div>
             <pre class="json-preview" id="jsonPreview">[]</pre>
           </div>
         </div>

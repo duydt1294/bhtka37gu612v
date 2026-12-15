@@ -1,7 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "outputDirectory": ".",
   "cleanUrls": true,
   "trailingSlash": false,
   "headers": [
@@ -22,7 +21,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!css/|js/).*)",
+      "source": "/((?!api/|css/|js/).*)",
       "destination": "/index.html"
     }
   ]

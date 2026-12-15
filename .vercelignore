@@ -1,5 +1,9 @@
 .git
+.env
+.env.local
+node_modules
 tests
 README.md
+server.js
 .DS_Store
 Thumbs.db
