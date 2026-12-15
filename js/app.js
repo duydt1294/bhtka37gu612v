@@ -411,15 +411,17 @@
       deleteBtn.type = 'button';
       deleteBtn.className = 'item-btn is-delete';
       deleteBtn.textContent = 'Xóa';
-      deleteBtn.addEventListener('click', async function () {
-        try {
-          await store.remove(rec.id);
-          await renderCustomerList();
-          await refreshDrawerStats();
-          showToast('Đã xóa hồ sơ ' + (rec.fullName || 'khách hàng'));
-        } catch (err) {
-          showToast(err.message || 'Lỗi khi xóa hồ sơ');
-        }
+      deleteBtn.addEventListener('click', function () {
+        openConfirm(
+          'Xóa hồ sơ',
+          'Xóa hồ sơ "' + (rec.fullName || 'khách hàng') + '"? Thao tác này không thể hoàn tác.',
+          async function () {
+            await store.remove(rec.id);
+            await renderCustomerList();
+            await refreshDrawerStats();
+            showToast('Đã xóa hồ sơ ' + (rec.fullName || 'khách hàng'));
+          }
+        );
       });
 
       actions.appendChild(editBtn);

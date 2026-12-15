@@ -76,6 +76,10 @@ module.exports = async function handler(req, res) {
 
     if (req.method === 'POST') {
       if (action === 'seed') {
+        // Trên Vercel (production) chỉ cho tạo dữ liệu mẫu khi bật ALLOW_SEED=true.
+        if (process.env.VERCEL && process.env.ALLOW_SEED !== 'true') {
+          return sendJson(res, 403, { ok: false, error: 'Tạo dữ liệu mẫu đã bị tắt trên môi trường production' });
+        }
         const created = await repo.seedTimelineSamples();
         return sendJson(res, 200, { ok: true, createdCount: created.length, records: created });
       }

@@ -26,11 +26,22 @@ const MIME_TYPES = {
   '.jpg': 'image/jpeg'
 };
 
+/** Chỉ phục vụ index.html, css/ và js/ để không lộ .env, server.js, lib/, node_modules/. */
+function isPublicPath(pathname) {
+  return pathname === '/' || pathname === '/index.html' ||
+    /^\/(css|js)\/[A-Za-z0-9._-]+$/.test(pathname);
+}
+
 function serveStatic(req, res, pathname) {
+  if (!isPublicPath(pathname)) {
+    // Các route khác trả về index.html (giống rewrite trên Vercel), không đọc file tùy ý.
+    pathname = '/';
+  }
   const safePath = pathname === '/' ? '/index.html' : pathname;
   const resolved = path.resolve(ROOT_DIR, '.' + safePath);
+  const rel = path.relative(ROOT_DIR, resolved);
 
-  if (resolved.indexOf(ROOT_DIR) !== 0) {
+  if (rel.startsWith('..') || path.isAbsolute(rel)) {
     res.statusCode = 403;
     res.end('Forbidden');
     return;
