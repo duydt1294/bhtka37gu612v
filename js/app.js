@@ -3,6 +3,9 @@
 
   var Config = window.AppConfig;
   var Storage = window.AppStorage;
+  var Reconcile = window.AppReconcile;
+
+  var RETRY_INTERVAL_SEC = 300; // 5 phút
 
   var isFileProtocol = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
   var store = isFileProtocol
@@ -10,13 +13,22 @@
     : Storage.createRemoteCustomerStore('/api/customers');
 
   var state = {
-    view: 'form', // 'form' | 'list'
+    view: 'form', // 'form' | 'list' | 'reconcile'
     activeRegion: 'mnam',
     draft: Config.createDefaultCustomer(),
     filterRole: 'all',
     searchQuery: '',
     recordsCache: [],
-    pendingConfirmAction: null
+    pendingConfirmAction: null,
+    reconcile: {
+      customerId: '__default__',
+      region: 'mnam',
+      date: '',
+      lotteryData: null,
+      bets: [],
+      retryTimerId: null,
+      retrySecondsLeft: 0
+    }
   };
 
   var els = {
@@ -28,6 +40,7 @@
     appContent: document.getElementById('appContent'),
     formView: document.getElementById('formView'),
     listView: document.getElementById('listView'),
+    reconcileView: document.getElementById('reconcileView'),
     dbStatusBanner: document.getElementById('dbStatusBanner'),
 
     fullNameInput: document.getElementById('fullNameInput'),
@@ -60,11 +73,33 @@
     closeDrawerBtn: document.getElementById('closeDrawerBtn'),
     navToCreateBtn: document.getElementById('navToCreateBtn'),
     navToListBtn: document.getElementById('navToListBtn'),
+    navToReconcileBtn: document.getElementById('navToReconcileBtn'),
+
+    recCustomerSelect: document.getElementById('recCustomerSelect'),
+    recRegionTabs: document.querySelectorAll('[data-rec-region]'),
+    recDateInput: document.getElementById('recDateInput'),
+    recFetchBtn: document.getElementById('recFetchBtn'),
+    kqxsStatusBanner: document.getElementById('kqxsStatusBanner'),
+    kqxsStatusText: document.getElementById('kqxsStatusText'),
+    kqxsRetryActions: document.getElementById('kqxsRetryActions'),
+    recRetryNowBtn: document.getElementById('recRetryNowBtn'),
+    recStopRetryBtn: document.getElementById('recStopRetryBtn'),
+    kqxsStationsSummary: document.getElementById('kqxsStationsSummary'),
+    betStationSelect: document.getElementById('betStationSelect'),
+    betTypeSelect: document.getElementById('betTypeSelect'),
+    betNumbersInput: document.getElementById('betNumbersInput'),
+    betStakeInput: document.getElementById('betStakeInput'),
+    addBetBtn: document.getElementById('addBetBtn'),
+    clearBetsBtn: document.getElementById('clearBetsBtn'),
+    betItemsContainer: document.getElementById('betItemsContainer'),
+    sumTotalCost: document.getElementById('sumTotalCost'),
+    sumTotalPayout: document.getElementById('sumTotalPayout'),
+    sumHoiRow: document.getElementById('sumHoiRow'),
+    sumHoiBonus: document.getElementById('sumHoiBonus'),
+    sumFinalNet: document.getElementById('sumFinalNet'),
     drawerSubtitle: document.getElementById('drawerSubtitle'),
     drawerSavedCount: document.getElementById('drawerSavedCount'),
     statConnStatus: document.getElementById('statConnStatus'),
-    statDbName: document.getElementById('statDbName'),
-    statCollectionName: document.getElementById('statCollectionName'),
     statActiveCount: document.getElementById('statActiveCount'),
     statBytes: document.getElementById('statBytes'),
     statLastCleanup: document.getElementById('statLastCleanup'),
@@ -137,19 +172,16 @@
       els.dbStatusBanner.className = 'status-alert';
       els.dbStatusBanner.hidden = false;
       els.dbStatusBanner.textContent =
-        'Đang mở trực tiếp qua file:// nên lưu tạm vào localStorage. Để lưu lên MongoDB, hãy chạy qua server (npm start) hoặc Vercel.';
+        'Đang chạy ngoại tuyến (localStorage). Hãy mở qua địa chỉ web để đồng bộ dữ liệu.';
       return;
     }
     if (!stats.connected) {
       els.dbStatusBanner.className = 'status-alert';
       els.dbStatusBanner.hidden = false;
-      els.dbStatusBanner.textContent = 'Chưa kết nối được MongoDB: ' + (stats.error || 'Kiểm tra MONGODB_URI');
+      els.dbStatusBanner.textContent = 'Không kết nối được máy chủ lưu trữ. Vui lòng thử lại sau.';
       return;
     }
-    els.dbStatusBanner.className = 'status-alert is-ok';
-    els.dbStatusBanner.hidden = false;
-    els.dbStatusBanner.textContent =
-      'Đã kết nối MongoDB • DB: ' + stats.database + ' • Collection: ' + stats.collection;
+    els.dbStatusBanner.hidden = true;
   }
 
   function createNotchedRateField(id, labelText, value, onInput) {
@@ -393,6 +425,15 @@
       var actions = document.createElement('div');
       actions.className = 'customer-item-actions';
 
+      var reconcileBtn = document.createElement('button');
+      reconcileBtn.type = 'button';
+      reconcileBtn.className = 'item-btn';
+      reconcileBtn.textContent = 'Đối chiếu';
+      reconcileBtn.addEventListener('click', function () {
+        state.reconcile.customerId = rec.id;
+        switchView('reconcile');
+      });
+
       var editBtn = document.createElement('button');
       editBtn.type = 'button';
       editBtn.className = 'item-btn';
@@ -424,6 +465,7 @@
         );
       });
 
+      actions.appendChild(reconcileBtn);
       actions.appendChild(editBtn);
       actions.appendChild(deleteBtn);
 
@@ -453,19 +495,319 @@
 
   async function switchView(targetView) {
     state.view = targetView;
+    els.formView.hidden = targetView !== 'form';
+    els.listView.hidden = targetView !== 'list';
+    els.reconcileView.hidden = targetView !== 'reconcile';
+
+    if (targetView !== 'reconcile') {
+      stopAutoRetry();
+    }
+
     if (targetView === 'form') {
-      els.formView.hidden = false;
-      els.listView.hidden = true;
       els.headerBackLabel.textContent = 'Trở lại';
       renderForm();
-    } else {
-      els.formView.hidden = true;
-      els.listView.hidden = false;
+    } else if (targetView === 'list') {
       els.headerBackLabel.textContent = 'Tạo mới';
       els.headerTitle.textContent = 'DANH SÁCH KHÁCH HÀNG';
       await renderCustomerList();
+    } else if (targetView === 'reconcile') {
+      els.headerBackLabel.textContent = 'Danh sách';
+      els.headerTitle.textContent = 'ĐỐI CHIẾU KQXS';
+      await enterReconcileView();
     }
     els.appContent.scrollTop = 0;
+  }
+
+  function formatCountdown(sec) {
+    var m = Math.floor(sec / 60);
+    var s = sec % 60;
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+
+  function formatMoney(num) {
+    return Number(num || 0).toLocaleString('vi-VN', { maximumFractionDigits: 2 });
+  }
+
+  function stopAutoRetry() {
+    if (state.reconcile.retryTimerId) {
+      clearInterval(state.reconcile.retryTimerId);
+      state.reconcile.retryTimerId = null;
+    }
+    state.reconcile.retrySecondsLeft = 0;
+    els.kqxsRetryActions.hidden = true;
+  }
+
+  function startAutoRetry(reasonPrefix) {
+    stopAutoRetry();
+    state.reconcile.retrySecondsLeft = RETRY_INTERVAL_SEC;
+    els.kqxsStatusBanner.className = 'kqxs-status-banner is-waiting';
+    els.kqxsRetryActions.hidden = false;
+
+    function tickText() {
+      els.kqxsStatusText.textContent =
+        reasonPrefix + ' Tự động gọi lại sau ' + formatCountdown(state.reconcile.retrySecondsLeft) + '.';
+    }
+
+    tickText();
+    state.reconcile.retryTimerId = setInterval(function () {
+      state.reconcile.retrySecondsLeft -= 1;
+      if (state.reconcile.retrySecondsLeft <= 0) {
+        stopAutoRetry();
+        loadLotteryResults();
+      } else {
+        tickText();
+      }
+    }, 1000);
+  }
+
+  function getSelectedReconcileCustomer() {
+    var id = state.reconcile.customerId;
+    for (var i = 0; i < state.recordsCache.length; i++) {
+      if (state.recordsCache[i].id === id) {
+        return state.recordsCache[i];
+      }
+    }
+    return Config.createDefaultCustomer();
+  }
+
+  function populateReconcileCustomers() {
+    els.recCustomerSelect.innerHTML = '';
+    var defaultOpt = document.createElement('option');
+    defaultOpt.value = '__default__';
+    defaultOpt.textContent = 'Mặc định (Tỉ lệ chuẩn)';
+    els.recCustomerSelect.appendChild(defaultOpt);
+
+    state.recordsCache.forEach(function (rec) {
+      var opt = document.createElement('option');
+      opt.value = rec.id;
+      opt.textContent = (rec.fullName || 'Chưa đặt tên') + (rec.role === 'chu' ? ' (Chủ)' : ' (Khách)');
+      els.recCustomerSelect.appendChild(opt);
+    });
+
+    els.recCustomerSelect.value = state.reconcile.customerId;
+    if (!els.recCustomerSelect.value) {
+      state.reconcile.customerId = '__default__';
+      els.recCustomerSelect.value = '__default__';
+    }
+  }
+
+  function populateBetOptions() {
+    var region = state.reconcile.region;
+    var schema = Config.REGION_SCHEMAS[region];
+
+    els.recRegionTabs.forEach(function (tab) {
+      var active = tab.dataset.recRegion === region;
+      tab.classList.toggle('is-active', active);
+    });
+
+    var prevType = els.betTypeSelect.value;
+    els.betTypeSelect.innerHTML = '';
+    schema.rates.forEach(function (rate) {
+      var opt = document.createElement('option');
+      opt.value = rate.key;
+      opt.textContent = rate.label;
+      els.betTypeSelect.appendChild(opt);
+    });
+    if (prevType && schema.rates.some(function (r) { return r.key === prevType; })) {
+      els.betTypeSelect.value = prevType;
+    }
+
+    var stations = (state.reconcile.lotteryData && state.reconcile.lotteryData.stations) || [];
+    var prevStation = els.betStationSelect.value;
+    els.betStationSelect.innerHTML = '';
+
+    var allOpt = document.createElement('option');
+    allOpt.value = '__ALL__';
+    allOpt.textContent = stations.length > 0 ? 'Tất cả đài (' + stations.length + ')' : 'Tất cả đài';
+    els.betStationSelect.appendChild(allOpt);
+
+    stations.forEach(function (st) {
+      var opt = document.createElement('option');
+      opt.value = st.name;
+      opt.textContent = st.name + ' (' + st.prizeCount + '/' + st.expectedCount + ')';
+      els.betStationSelect.appendChild(opt);
+    });
+    if (prevStation) {
+      els.betStationSelect.value = prevStation;
+    }
+  }
+
+  function renderLotterySummary() {
+    var data = state.reconcile.lotteryData;
+    els.kqxsStationsSummary.innerHTML = '';
+    if (!data || !Array.isArray(data.stations) || data.stations.length === 0) {
+      return;
+    }
+
+    data.stations.forEach(function (st) {
+      var box = document.createElement('div');
+      box.className = 'kqxs-station-box';
+
+      var head = document.createElement('div');
+      head.className = 'kqxs-station-head';
+
+      var nameSpan = document.createElement('span');
+      nameSpan.textContent = st.name;
+
+      var countSpan = document.createElement('span');
+      countSpan.className = st.isComplete ? 'text-win' : 'text-lose';
+      countSpan.textContent = st.prizeCount + '/' + st.expectedCount + ' giải';
+
+      head.appendChild(nameSpan);
+      head.appendChild(countSpan);
+
+      var nums = document.createElement('div');
+      nums.className = 'kqxs-station-nums';
+      var dbText = st.prizes.db.length ? 'ĐB: ' + st.prizes.db.join(', ') : 'ĐB: --';
+      var g8Text = st.prizes.g8.length
+        ? ' • G8: ' + st.prizes.g8.join(', ')
+        : (st.prizes.g7.length ? ' • G7: ' + st.prizes.g7.join(', ') : '');
+      nums.textContent = dbText + g8Text;
+
+      box.appendChild(head);
+      box.appendChild(nums);
+      els.kqxsStationsSummary.appendChild(box);
+    });
+  }
+
+  function renderReconcileResults() {
+    var customer = getSelectedReconcileCustomer();
+    var stations = (state.reconcile.lotteryData && state.reconcile.lotteryData.stations) || [];
+    var summary = Reconcile.reconcileBetList(state.reconcile.bets, customer, state.reconcile.region, stations);
+
+    els.betItemsContainer.innerHTML = '';
+    if (summary.items.length === 0) {
+      var empty = document.createElement('div');
+      empty.className = 'empty-state';
+      empty.textContent = 'Chưa có dòng cược nào. Hãy nhập số đánh ở trên.';
+      els.betItemsContainer.appendChild(empty);
+    } else {
+      summary.items.forEach(function (item, idx) {
+        var row = document.createElement('div');
+        row.className = 'bet-row-card';
+
+        var top = document.createElement('div');
+        top.className = 'bet-row-top';
+
+        var title = document.createElement('div');
+        title.className = 'bet-row-title';
+        title.textContent = item.betLabel + ' • Số: ' + item.numbers + ' (' + item.stake + 'đ)';
+
+        var delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'item-btn is-delete';
+        delBtn.textContent = 'Xóa';
+        delBtn.addEventListener('click', function () {
+          state.reconcile.bets.splice(idx, 1);
+          renderReconcileResults();
+        });
+
+        top.appendChild(title);
+        top.appendChild(delBtn);
+
+        var meta = document.createElement('div');
+        meta.className = 'bet-row-meta';
+
+        var costSpan = document.createElement('span');
+        costSpan.textContent = 'Đài: ' + (item.stationName === '__ALL__' ? 'Tất cả' : item.stationName) + ' • Xác: ' + formatMoney(item.cost);
+
+        var payoutSpan = document.createElement('span');
+        if (item.hits > 0) {
+          payoutSpan.className = 'bet-win-badge';
+          payoutSpan.textContent = 'Trúng ' + item.hits + 'x: +' + formatMoney(item.payout);
+        } else {
+          payoutSpan.textContent = stations.length > 0 ? 'Chưa trúng' : 'Chờ KQXS';
+        }
+
+        meta.appendChild(costSpan);
+        meta.appendChild(payoutSpan);
+
+        row.appendChild(top);
+        row.appendChild(meta);
+
+        if (item.matchedDetails && item.matchedDetails.length > 0) {
+          var detail = document.createElement('div');
+          detail.className = 'kqxs-station-nums';
+          detail.textContent = 'Khớp: ' + item.matchedDetails.join(' | ');
+          row.appendChild(detail);
+        }
+
+        els.betItemsContainer.appendChild(row);
+      });
+    }
+
+    els.sumTotalCost.textContent = formatMoney(summary.totalCost);
+    els.sumTotalPayout.textContent = formatMoney(summary.totalPayout);
+    if (summary.hoiBonus > 0) {
+      els.sumHoiRow.hidden = false;
+      els.sumHoiBonus.textContent = formatMoney(summary.hoiBonus);
+    } else {
+      els.sumHoiRow.hidden = true;
+    }
+    els.sumFinalNet.className = summary.finalNet >= 0 ? 'text-win' : 'text-lose';
+    els.sumFinalNet.textContent = (summary.finalNet >= 0 ? '+' : '') + formatMoney(summary.finalNet);
+  }
+
+  async function loadLotteryResults() {
+    var region = state.reconcile.region;
+    var dateStr = els.recDateInput.value || Storage.formatDateInputValue(Date.now());
+    state.reconcile.date = dateStr;
+
+    els.recFetchBtn.disabled = true;
+    els.recFetchBtn.textContent = 'Đang tải...';
+
+    try {
+      var res = await fetch('/api/lottery?region=' + encodeURIComponent(region) + '&date=' + encodeURIComponent(dateStr));
+      var data = await res.json();
+      if (!res.ok || !data.ok) {
+        throw new Error(data.error || 'Không tải được KQXS');
+      }
+
+      state.reconcile.lotteryData = data;
+      populateBetOptions();
+      renderLotterySummary();
+      renderReconcileResults();
+
+      var expected = data.expectedPerStation || 18;
+      if (!data.isRequestedDateFound) {
+        startAutoRetry('Chưa có KQXS ngày ' + dateStr + ' (chưa đủ ' + expected + ' giải).');
+      } else if (!data.isComplete) {
+        startAutoRetry('Chưa đủ ' + expected + ' giải (hiện có ' + data.minPrizeCount + '/' + expected + ' giải).');
+      } else {
+        stopAutoRetry();
+        els.kqxsStatusBanner.className = 'kqxs-status-banner is-complete';
+        els.kqxsStatusText.textContent =
+          'Đã đủ ' + expected + '/' + expected + ' giải (' + data.stations.map(function (s) { return s.name; }).join(', ') + '). Cập nhật lúc ' +
+          new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }) + '.';
+      }
+    } catch (err) {
+      state.reconcile.lotteryData = null;
+      renderLotterySummary();
+      startAutoRetry('Lỗi tải RSS (' + (err.message || 'mất kết nối') + ').');
+    } finally {
+      els.recFetchBtn.disabled = false;
+      els.recFetchBtn.textContent = 'Tải KQXS';
+    }
+  }
+
+  async function enterReconcileView() {
+    try {
+      if (state.recordsCache.length === 0) {
+        state.recordsCache = await store.list();
+      }
+    } catch (_) {
+      // Bỏ qua nếu chưa kết nối được danh sách khách.
+    }
+    if (!state.reconcile.date) {
+      state.reconcile.date = Storage.formatDateInputValue(Date.now());
+    }
+    els.recDateInput.value = state.reconcile.date;
+    populateReconcileCustomers();
+    populateBetOptions();
+    renderReconcileResults();
+    if (!state.reconcile.lotteryData) {
+      await loadLotteryResults();
+    }
   }
 
   async function refreshDrawerStats() {
@@ -473,14 +815,12 @@
     var records = Array.isArray(stats.records) ? stats.records : await store.list();
     state.recordsCache = records;
 
-    els.drawerSubtitle.textContent = stats.mode === 'mongodb'
-      ? 'MongoDB Atlas (th1n342hgvtb3)'
+    els.drawerSubtitle.textContent = stats.mode === 'cloud'
+      ? 'Lưu trữ đám mây'
       : 'LocalStorage (Chế độ file://)';
     els.statConnStatus.textContent = stats.connected
       ? 'Đã kết nối'
-      : ('Lỗi: ' + (stats.error || 'Ngắt kết nối'));
-    els.statDbName.textContent = stats.database || 'th1n342hgvtb3';
-    els.statCollectionName.textContent = stats.collection || 'th1n342hgvtb3';
+      : 'Chưa kết nối';
     els.statActiveCount.textContent = String(stats.totalCount || 0);
     els.statBytes.textContent = formatBytes(stats.approxBytes || 0);
     els.statLastCleanup.textContent = formatDateTime(stats.lastManualCleanupAt);
@@ -532,7 +872,7 @@
 
       openConfirm(
         'Xóa theo: ' + range.label,
-        'Hệ thống sẽ xóa ' + count + ' hồ sơ trên MongoDB (' + rangeText + '). Thao tác này không thể hoàn tác.',
+        'Hệ thống sẽ xóa ' + count + ' hồ sơ (' + rangeText + '). Thao tác này không thể hoàn tác.',
         async function () {
           var result = await store.removeByRange(range.fromTs, range.toTs);
           await refreshDrawerStats();
@@ -557,6 +897,8 @@
   function bindEvents() {
     els.headerBackBtn.addEventListener('click', function () {
       if (state.view === 'form') {
+        switchView('list');
+      } else if (state.view === 'reconcile') {
         switchView('list');
       } else {
         state.draft = Config.createDefaultCustomer();
@@ -640,7 +982,7 @@
         showToast('Đã lưu "' + saved.fullName + '"');
         await switchView('list');
       } catch (err) {
-        showToast('Lỗi lưu MongoDB: ' + (err.message || 'Không lưu được'));
+        showToast('Lỗi lưu dữ liệu: ' + (err.message || 'Không lưu được'));
       } finally {
         els.saveCustomerBtn.disabled = false;
         els.saveCustomerBtn.textContent = originalLabel;
@@ -735,6 +1077,60 @@
       switchView('list');
     });
 
+    els.navToReconcileBtn.addEventListener('click', function () {
+      closeDrawer();
+      switchView('reconcile');
+    });
+
+    els.recCustomerSelect.addEventListener('change', function (e) {
+      state.reconcile.customerId = e.target.value;
+      renderReconcileResults();
+    });
+
+    els.recRegionTabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        state.reconcile.region = tab.dataset.recRegion;
+        state.reconcile.lotteryData = null;
+        stopAutoRetry();
+        populateBetOptions();
+        renderLotterySummary();
+        renderReconcileResults();
+        loadLotteryResults();
+      });
+    });
+
+    els.recFetchBtn.addEventListener('click', loadLotteryResults);
+    els.recRetryNowBtn.addEventListener('click', loadLotteryResults);
+    els.recStopRetryBtn.addEventListener('click', function () {
+      stopAutoRetry();
+      els.kqxsStatusBanner.className = 'kqxs-status-banner is-idle';
+      els.kqxsStatusText.textContent = 'Đã tạm dừng tự động gọi lại. Bấm "Tải KQXS" để kiểm tra lại.';
+    });
+
+    els.addBetBtn.addEventListener('click', function () {
+      var nums = (els.betNumbersInput.value || '').trim();
+      if (!nums) {
+        showToast('Vui lòng nhập số đánh');
+        els.betNumbersInput.focus();
+        return;
+      }
+      var selectedOption = els.betTypeSelect.options[els.betTypeSelect.selectedIndex];
+      state.reconcile.bets.push({
+        stationName: els.betStationSelect.value || '__ALL__',
+        betType: els.betTypeSelect.value,
+        betLabel: selectedOption ? selectedOption.textContent : els.betTypeSelect.value,
+        numbers: nums,
+        stake: els.betStakeInput.value || '10'
+      });
+      els.betNumbersInput.value = '';
+      renderReconcileResults();
+    });
+
+    els.clearBetsBtn.addEventListener('click', function () {
+      state.reconcile.bets = [];
+      renderReconcileResults();
+    });
+
     els.seedSamplesBtn.addEventListener('click', async function () {
       try {
         await store.seedTimelineSamples();
@@ -742,7 +1138,7 @@
         if (state.view === 'list') {
           await renderCustomerList();
         }
-        showToast('Đã thêm 4 khách mẫu vào MongoDB');
+        showToast('Đã thêm 4 khách mẫu');
       } catch (err) {
         showToast('Lỗi thêm mẫu: ' + (err.message || 'Không kết nối được'));
       }
@@ -765,7 +1161,7 @@
         var url = URL.createObjectURL(blob);
         var a = document.createElement('a');
         a.href = url;
-        a.download = 'khach-hang-mongodb-backup.json';
+        a.download = 'khach-hang-backup.json';
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -786,7 +1182,7 @@
         closeDrawer();
         openConfirm(
           'Xóa toàn bộ dữ liệu',
-          'Bạn chắc chắn muốn xóa toàn bộ ' + records.length + ' hồ sơ khách hàng trên MongoDB?',
+          'Bạn chắc chắn muốn xóa toàn bộ ' + records.length + ' hồ sơ khách hàng đang lưu?',
           async function () {
             await store.clearAll();
             await refreshDrawerStats();
@@ -797,7 +1193,7 @@
           }
         );
       } catch (err) {
-        showToast(err.message || 'Lỗi kết nối MongoDB');
+        showToast(err.message || 'Lỗi kết nối máy chủ');
       }
     });
 

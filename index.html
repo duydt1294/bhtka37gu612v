@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Quản Lý Khách Hàng - MongoDB &amp; Vercel</title>
+  <title>Quản Lý Khách Hàng</title>
   <link rel="stylesheet" href="css/styles.css" />
 </head>
 <body>
@@ -24,7 +24,7 @@
       </header>
 
       <!-- Floating right-edge tab matching screenshots -->
-      <button type="button" class="edge-drawer-tab" id="edgeDrawerTab" title="Mở bảng MongoDB &amp; công cụ" aria-label="Mở bảng công cụ">
+      <button type="button" class="edge-drawer-tab" id="edgeDrawerTab" title="Mở bảng quản lý &amp; công cụ" aria-label="Mở bảng công cụ">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round">
           <polyline points="15 18 9 12 15 6"></polyline>
         </svg>
@@ -224,6 +224,98 @@
 
           <button type="button" class="primary-save-btn" id="createNewFromListBtn">+ TẠO KHÁCH HÀNG MỚI</button>
         </section>
+
+        <!-- VIEW 3: NHẬP ĐƠN CƯỢC & ĐỐI CHIẾU KQXS -->
+        <section id="reconcileView" class="view-section" hidden>
+          <div class="card reconcile-config-card">
+            <div class="notched-field">
+              <label for="recCustomerSelect">Khách hàng áp dụng tỉ lệ</label>
+              <select id="recCustomerSelect" class="rec-select"></select>
+            </div>
+
+            <div class="region-tabs rec-region-tabs" id="recRegionTabs" role="tablist" aria-label="Chọn miền đối chiếu">
+              <button type="button" class="region-tab is-active" data-rec-region="mnam">M.NAM</button>
+              <button type="button" class="region-tab" data-rec-region="mbac">M.BẮC</button>
+              <button type="button" class="region-tab" data-rec-region="mtrung">M.TRUNG</button>
+            </div>
+
+            <div class="rec-date-row">
+              <div class="notched-field date-field">
+                <label for="recDateInput">Ngày KQXS</label>
+                <input id="recDateInput" type="date" />
+              </div>
+              <button type="button" class="rec-fetch-btn" id="recFetchBtn">Tải KQXS</button>
+            </div>
+          </div>
+
+          <!-- KQXS Status & 5-minute Auto-Retry Banner -->
+          <div class="card kqxs-status-card" id="kqxsStatusCard">
+            <div class="kqxs-status-banner is-idle" id="kqxsStatusBanner">
+              <div class="kqxs-status-text" id="kqxsStatusText">
+                Bấm "Tải KQXS" để lấy kết quả mới nhất từ nguồn RSS.
+              </div>
+              <div class="kqxs-retry-actions" id="kqxsRetryActions" hidden>
+                <button type="button" class="item-btn" id="recRetryNowBtn">Kiểm tra ngay</button>
+                <button type="button" class="item-btn" id="recStopRetryBtn">Tạm dừng</button>
+              </div>
+            </div>
+            <div class="kqxs-stations-summary" id="kqxsStationsSummary"></div>
+          </div>
+
+          <!-- Bet Entry Card -->
+          <div class="card bet-entry-card">
+            <h3 class="rec-card-heading">Nhập đơn cược</h3>
+            <div class="bet-form-grid">
+              <div class="notched-field">
+                <label for="betStationSelect">Đài</label>
+                <select id="betStationSelect" class="rec-select"></select>
+              </div>
+              <div class="notched-field">
+                <label for="betTypeSelect">Loại cược</label>
+                <select id="betTypeSelect" class="rec-select"></select>
+              </div>
+              <div class="notched-field">
+                <label for="betNumbersInput">Số đánh</label>
+                <input id="betNumbersInput" type="text" placeholder="VD: 60 hoặc 60-30" autocomplete="off" />
+              </div>
+              <div class="notched-field">
+                <label for="betStakeInput">Điểm / Tiền</label>
+                <input id="betStakeInput" type="text" inputmode="decimal" value="10" />
+              </div>
+            </div>
+            <button type="button" class="primary-save-btn rec-add-bet-btn" id="addBetBtn">+ THÊM VÀO ĐƠN</button>
+          </div>
+
+          <!-- Bet List & Reconciliation Results -->
+          <div class="card bet-list-card">
+            <div class="cleanup-header">
+              <span class="cleanup-title">Chi tiết đối chiếu</span>
+              <button type="button" class="item-btn is-delete" id="clearBetsBtn">Xóa đơn</button>
+            </div>
+            <div id="betItemsContainer" class="bet-items-list"></div>
+          </div>
+
+          <!-- Summary Card -->
+          <div class="card rec-summary-card">
+            <div class="rec-summary-row">
+              <span>Tổng tiền xác</span>
+              <strong id="sumTotalCost">0</strong>
+            </div>
+            <div class="rec-summary-row">
+              <span>Tổng tiền trúng</span>
+              <strong id="sumTotalPayout" class="text-win">0</strong>
+            </div>
+            <div class="rec-summary-row" id="sumHoiRow" hidden>
+              <span>Tiền hồi</span>
+              <strong id="sumHoiBonus">0</strong>
+            </div>
+            <div class="info-divider"></div>
+            <div class="rec-summary-row is-total">
+              <span>Thực thu / Thực chi</span>
+              <strong id="sumFinalNet">0</strong>
+            </div>
+          </div>
+        </section>
       </main>
 
       <!-- Side Drawer (opened from the right-edge '<' tab) -->
@@ -231,8 +323,8 @@
       <aside class="side-drawer" id="sideDrawer" aria-hidden="true">
         <div class="drawer-header">
           <div>
-            <div class="drawer-title">MongoDB &amp; Dọn dữ liệu</div>
-            <div class="drawer-subtitle" id="drawerSubtitle">Kết nối MongoDB Atlas</div>
+            <div class="drawer-title">Quản lý &amp; Dọn dữ liệu</div>
+            <div class="drawer-subtitle" id="drawerSubtitle">Lưu trữ đám mây</div>
           </div>
           <button type="button" class="drawer-close-btn" id="closeDrawerBtn" aria-label="Đóng">✕</button>
         </div>
@@ -246,6 +338,9 @@
               <span>Danh sách &amp; Xóa theo ngày</span>
               <span class="pill-count" id="drawerSavedCount">0</span>
             </button>
+            <button type="button" class="drawer-nav-btn is-highlight" id="navToReconcileBtn">
+              <span>Nhập đơn &amp; Đối chiếu KQXS</span>
+            </button>
           </div>
 
           <div class="drawer-card">
@@ -254,14 +349,6 @@
               <div>
                 <dt>Trạng thái</dt>
                 <dd id="statConnStatus">Đang kiểm tra...</dd>
-              </div>
-              <div>
-                <dt>Database</dt>
-                <dd id="statDbName">th1n342hgvtb3</dd>
-              </div>
-              <div>
-                <dt>Collection</dt>
-                <dd id="statCollectionName">th1n342hgvtb3</dd>
               </div>
               <div>
                 <dt>Tổng hồ sơ</dt>
@@ -281,7 +368,7 @@
           <div class="drawer-card">
             <div class="drawer-card-title">Công cụ kiểm thử &amp; sao lưu</div>
             <p class="drawer-help">
-              Dữ liệu được lưu trên MongoDB (database &amp; collection <code>th1n342hgvtb3</code>) và chỉ xóa khi bạn tự chọn xóa theo ngày, tuần hoặc tháng.
+              Dữ liệu được lưu trữ an toàn trên máy chủ và chỉ xóa khi bạn tự chọn xóa theo ngày, tuần hoặc tháng.
             </p>
             <div class="drawer-actions-stack">
               <button type="button" class="drawer-action-btn is-accent" id="seedSamplesBtn">Tạo 4 khách mẫu nhiều mốc ngày</button>
@@ -293,7 +380,7 @@
           </div>
 
           <div class="drawer-card">
-            <div class="drawer-card-title">JSON thực tế từ MongoDB</div>
+            <div class="drawer-card-title">JSON dữ liệu hiện tại</div>
             <pre class="json-preview" id="jsonPreview">[]</pre>
           </div>
         </div>
@@ -318,6 +405,7 @@
 
   <script src="js/config.js"></script>
   <script src="js/storage.js"></script>
+  <script src="js/reconcile.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

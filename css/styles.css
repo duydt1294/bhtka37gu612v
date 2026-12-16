@@ -1050,7 +1050,8 @@ body {
     font-size: 13.5px;
   }
   .rates-grid,
-  .percent-grid {
+  .percent-grid,
+  .bet-form-grid {
     gap: 10px;
   }
   .radio-row-3 {
@@ -1059,7 +1060,239 @@ body {
   .custom-radio {
     font-size: 14px;
   }
-  .date-range-grid {
+  .date-range-grid,
+  .bet-form-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Reconcile / Lottery View */
+.reconcile-config-card,
+.kqxs-status-card,
+.bet-entry-card,
+.bet-list-card,
+.rec-summary-card {
+  padding: 14px;
+  margin-bottom: 12px;
+}
+
+.rec-select {
+  width: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+  color: #111827;
+  font-family: inherit;
+}
+
+.rec-region-tabs {
+  margin: 12px 0;
+}
+
+.rec-date-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  align-items: stretch;
+}
+
+.rec-date-row > * {
+  min-width: 0;
+}
+
+.rec-fetch-btn {
+  border: none;
+  border-radius: 8px;
+  background: var(--red-cta);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 0 16px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.rec-fetch-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.kqxs-status-banner {
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kqxs-status-banner.is-idle {
+  background: #f3f4f6;
+  color: #374151;
+}
+
+.kqxs-status-banner.is-waiting {
+  background: #fff7ed;
+  border: 1px solid #fed7aa;
+  color: #9a3412;
+}
+
+.kqxs-status-banner.is-complete {
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  color: #065f46;
+}
+
+.kqxs-status-banner.is-error {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+}
+
+.kqxs-retry-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kqxs-stations-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.kqxs-stations-summary:empty {
+  display: none;
+}
+
+.kqxs-station-box {
+  border: 1px solid var(--border-divider);
+  border-radius: 8px;
+  padding: 9px 10px;
+  background: #f9fafb;
+  font-size: 12.5px;
+}
+
+.kqxs-station-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: #111827;
+  margin-bottom: 4px;
+}
+
+.kqxs-station-nums {
+  color: #4b5563;
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.rec-card-heading {
+  margin: 0 0 12px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.bet-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.bet-form-grid > * {
+  min-width: 0;
+}
+
+.rec-add-bet-btn {
+  margin-top: 12px;
+  height: 42px;
+  font-size: 14px;
+}
+
+.bet-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bet-row-card {
+  border: 1px solid var(--border-divider);
+  border-radius: 8px;
+  padding: 10px;
+  background: #fafbfe;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bet-row-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.bet-row-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.bet-row-meta {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #4b5563;
+}
+
+.bet-win-badge {
+  color: #065f46;
+  background: #d1fae5;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.rec-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rec-summary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 14px;
+  color: #374151;
+}
+
+.rec-summary-row.is-total {
+  font-size: 16px;
+  font-weight: 700;
+  color: #111827;
+  padding-top: 4px;
+}
+
+.text-win {
+  color: #059669;
+}
+
+.text-lose {
+  color: #b91c1c;
+}
+
+.drawer-nav-btn.is-highlight {
+  background: #fef2f2;
+  color: #991b1b;
+  border: 1px solid #fecaca;
 }

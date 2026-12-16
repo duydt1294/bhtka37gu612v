@@ -12,6 +12,7 @@ const path = require('path');
 
 const customersHandler = require('./api/customers.js');
 const healthHandler = require('./api/health.js');
+const lotteryHandler = require('./api/lottery.js');
 
 const ROOT_DIR = __dirname;
 const PORT = Number(process.env.PORT) || 3000;
@@ -73,6 +74,9 @@ const server = http.createServer((req, res) => {
   }
   if (url.pathname === '/api/health') {
     return healthHandler(req, res);
+  }
+  if (url.pathname === '/api/lottery') {
+    return lotteryHandler(req, res);
   }
   return serveStatic(req, res, url.pathname);
 });

@@ -43,7 +43,15 @@ test('local server does not expose source, env, or node_modules files', async ()
     env: Object.assign({}, process.env, { PORT: port, MONGODB_URI: '' })
   });
   try {
-    await new Promise((r) => setTimeout(r, 700));
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Server start timeout')), 3000);
+      proc.stdout.on('data', (chunk) => {
+        if (String(chunk).includes('running at')) {
+          clearTimeout(timer);
+          resolve();
+        }
+      });
+    });
     const base = 'http://127.0.0.1:' + port;
 
     for (const p of ['/.env', '/.env.example', '/server.js', '/lib/mongodb.js', '/package.json', '/node_modules/mongodb/package.json']) {

@@ -318,8 +318,6 @@
       return {
         mode: 'localStorage',
         connected: true,
-        database: 'Trình duyệt (Local)',
-        collection: storageKey,
         totalCount: envelope.records.length,
         lastManualCleanupAt: envelope.lastManualCleanupAt,
         approxBytes: raw.length * 2,
@@ -343,17 +341,15 @@
   }
 
   /**
-   * Kho lưu trữ kết nối trực tiếp MongoDB thông qua Vercel Serverless API (/api/customers).
+   * Kho lưu trữ đám mây thông qua API (/api/customers).
    */
   function createRemoteCustomerStore(apiBase) {
     var base = apiBase || '/api/customers';
     var lastManualCleanupAt = null;
     var cachedRecords = [];
     var connectionMeta = {
-      mode: 'mongodb',
+      mode: 'cloud',
       connected: false,
-      database: 'th1n342hgvtb3',
-      collection: 'th1n342hgvtb3',
       error: null
     };
 
@@ -388,9 +384,7 @@
         .then(function (res) { return res.json(); })
         .then(function (data) {
           connectionMeta.connected = Boolean(data && data.ok);
-          connectionMeta.database = (data && data.database) || 'th1n342hgvtb3';
-          connectionMeta.collection = (data && data.collection) || 'th1n342hgvtb3';
-          connectionMeta.error = (data && data.ok) ? null : ((data && data.error) || 'Chưa kết nối MongoDB');
+          connectionMeta.error = (data && data.ok) ? null : ((data && data.error) || 'Chưa kết nối máy chủ');
           return clone(connectionMeta);
         })
         .catch(function (err) {
@@ -404,8 +398,6 @@
       return requestJson(base).then(function (data) {
         connectionMeta.connected = true;
         connectionMeta.error = null;
-        if (data.database) connectionMeta.database = data.database;
-        if (data.collection) connectionMeta.collection = data.collection;
         cachedRecords = Array.isArray(data.records) ? data.records : [];
         return cachedRecords;
       }).catch(function (err) {
@@ -476,11 +468,9 @@
         .then(function (records) {
           var raw = JSON.stringify(records);
           return {
-            mode: 'mongodb',
+            mode: 'cloud',
             connected: true,
             error: null,
-            database: connectionMeta.database,
-            collection: connectionMeta.collection,
             totalCount: records.length,
             lastManualCleanupAt: lastManualCleanupAt,
             approxBytes: raw.length * 2,
@@ -489,11 +479,9 @@
         })
         .catch(function (err) {
           return {
-            mode: 'mongodb',
+            mode: 'cloud',
             connected: false,
             error: err.message,
-            database: connectionMeta.database,
-            collection: connectionMeta.collection,
             totalCount: cachedRecords.length,
             lastManualCleanupAt: lastManualCleanupAt,
             approxBytes: 0,

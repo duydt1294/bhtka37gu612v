@@ -46,7 +46,7 @@ function readBody(req) {
 
 module.exports = async function handler(req, res) {
   try {
-    const { collection, dbName, collectionName } = await getCustomerCollection();
+    const { collection } = await getCustomerCollection();
     const repo = createMongoCustomerRepo(collection);
     const params = parseQuery(req);
     const action = params.get('action') || '';
@@ -68,8 +68,6 @@ module.exports = async function handler(req, res) {
       const records = await repo.list();
       return sendJson(res, 200, {
         ok: true,
-        database: dbName,
-        collection: collectionName,
         records
       });
     }
@@ -118,9 +116,14 @@ module.exports = async function handler(req, res) {
     res.setHeader('Allow', 'GET, POST, DELETE');
     return sendJson(res, 405, { ok: false, error: 'Method không được hỗ trợ' });
   } catch (err) {
-    return sendJson(res, err.statusCode || 500, {
+    console.error('[api/customers]', err && err.message ? err.message : err);
+    const status = err.statusCode || 500;
+    const message = status >= 400 && status < 500
+      ? (err.message || 'Yêu cầu không hợp lệ')
+      : 'Không thể kết nối dịch vụ lưu trữ.';
+    return sendJson(res, status, {
       ok: false,
-      error: err.message || 'Lỗi xử lý MongoDB'
+      error: message
     });
   }
 };
